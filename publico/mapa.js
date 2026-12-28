@@ -76,16 +76,20 @@ function pintaMarcas() {
     for (const [c, v] of Object.entries(pon)) b.classList.toggle(c, !!v);
     b.style.setProperty('--c', color(p.color)); b.hidden = !est.ver[p.red];
     b.innerHTML = i ? numero(p) : p.clima ? grados(p) : p.enLinea ? '–' : SIN;
-    b.setAttribute('aria-label', `${p.nombre}: ${i ? `${p.indice} ${numero(p)}, ${p.categoria}` : p.clima ? `clima, ${grados(p)}` : p.enLinea ? 'sin índice' : 'sin señal'}`);
+    b.title = p.nombre; b.setAttribute('aria-label', `${p.nombre}: ${i ? `${p.indice} ${numero(p)}, ${p.categoria}` : p.clima ? `clima, ${grados(p)}` : p.enLinea ? 'sin índice' : 'sin señal'}`);
   }
   separa();
 }
 // Equipos muy juntos se taparían: cada uno se dibuja en el hueco libre más cercano a su lugar. Al acercar el mapa regresa a su posición exacta.
 // Los que están en línea se acomodan primero y solo entre ellos; los apagados tampoco quedan debajo de la red oficial.
+// Acercamiento desde el que los puntos muestran su número; antes son solo color. El seleccionado siempre lo muestra.
+const NUMERO = 11;
 function separa() {
   if (!mapa) return;
+  const z = mapa.getZoom();
+  for (const p of est.puntos.values()) est.marcas.get(p.id)?.getElement().classList.toggle('pto', z < NUMERO && est.sel !== p.id);
   const L = [...est.puntos.values()].filter(p => est.marcas.has(p.id) && est.ver[p.red]), puestos = [];
-  const lugar = p => { const q = mapa.project([p.lon, p.lat]); return { x: q.x, y: q.y, r: p.red === 'oficial' ? 14 : p.enLinea ? 20 : 13 } };
+  const lugar = p => { const q = mapa.project([p.lon, p.lat]); return { x: q.x, y: q.y, r: est.marcas.get(p.id).getElement().offsetWidth / 2 + (p.red === 'oficial' ? 0 : 2) } };
   const pon = (p, otros) => {
     const q = lugar(p), libre = (x, y) => otros.every(o => Math.hypot(o.x - x, o.y - y) >= o.r + q.r + 1);
     let d = [0, 0];
