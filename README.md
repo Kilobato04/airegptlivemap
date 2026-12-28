@@ -1,160 +1,40 @@
-# AireGPT Live Map
+# Red Smability
 
-A real-time air quality monitoring map application that displays data from the Smability Network sensors across Mexico City. The application provides live air quality index (IAS) readings, historical data visualization, and interactive mapping features.
+Mapa público en tiempo real de los equipos Smability (Ciudad de México, Guadalajara y Ciudad de Guatemala) y de la red oficial del Valle de México. Dirección prevista: https://map.smability.io
 
-## 🌟 Features
+## Archivos
 
-- **Real-time Air Quality Monitoring**: Live data from multiple sensor stations
-- **Interactive Map**: Mapbox-powered map with geolocation and navigation controls
-- **Historical Data Charts**: Plotly.js charts showing sensor data trends
-- **Responsive Design**: Mobile and desktop-friendly interface
-- **Multi-sensor Support**: Temperature, humidity, CO, O3, PM2.5, and PM10 monitoring
-- **AI Assistant Integration**: Direct link to AireGPT air quality assistant
+| Archivo | Para qué sirve |
+|---|---|
+| `publico/` | Lo que ve el navegador: página, estilos y mapa. Es lo único que se publica. |
+| `netlify/functions/red.mjs` | `GET /api/red`: equipos Smability y estaciones oficiales con su índice. Copia de 60 s en Netlify. |
+| `netlify/functions/historial.mjs` | `GET /api/historial/CUT` o `/SMAA_004`: índice, contaminantes, temperatura y humedad por hora. 48 horas en Smability y 36 en la red oficial, que es lo que entrega su API. |
+| `netlify/lib/registro.mjs` | Equipos y ciudades. **Salen todos los SMAA y CHAAK, también los nuevos;** para quitar uno, agrégalo a `OCULTOS`. |
+| `netlify/lib/smaa-ias.js`, `netlify/lib/visor/` | Cálculo del IAS y del AQI. Son copias exactas del visor (`smaa-movil`): se cambian allá y se copian aquí. |
+| `pruebas/` | Pruebas y servidor local. |
+| `network/`, `assets/`, `docs/`, `mapbackup.html`, `.cpanel.yml` | Versión anterior, en cPanel. Se quita cuando el dominio nuevo esté activo. |
 
-## 🏗️ Architecture
+## Cómo se calcula
 
-The application is built using a modular architecture with separated concerns:
+- **Smability:** promedios por hora del equipo, con el mismo cálculo que el visor. IAS (NOM-172-SEMARNAT-2023) en México y AQI de la EPA en Guatemala. Sin señal: 1 hora sin datos.
+- **Sin coordenadas:** el equipo va en la nota «Por ubicar» de la lista y pasa solo al mapa cuando la API trae su posición.
+- **CHAAK:** clima, sin índice.
+- **Legacy:** equipos de la plataforma anterior que aún no están en la API de equipos. Salen con esa etiqueta solo mientras la API de aire traiga datos suyos.
+- **Red oficial:** los promedios de la API de aire, evaluados con la misma tabla. El índice que trae esa API no se usa, porque evalúa el PM10 con los límites de PM2.5 y sale más alto.
+- El número de 0 a 200 del IAS es una conversión que no es parte de la norma; arriba se muestra «+200».
 
+## Publicar en Netlify
+
+1. **Add new project > Import an existing project > GitHub** y elige este repositorio. La configuración ya viene en `netlify.toml`.
+2. En **Environment variables** agrega `MAPBOX_TOKEN` (token público de la cuenta dueña del estilo, `ESTILO` en `publico/mapa.js`), `SMAA_API_URL`, `CHAAK_API_URL` y `AIRE_API_URL`. Las direcciones no están en el código porque el repositorio es público. `SMAA_API_KEY` y `CHAAK_API_KEY` son opcionales, para cuando AWS pida llave.
+3. En **Domain management** agrega `map.smability.io` y en el DNS crea un CNAME `map` hacia `<nombre>.netlify.app`.
+4. Si el token de Mapbox tiene restricción de URL, agrega el dominio nuevo.
+
+## Probar en local
+
+Node 22 o posterior:
+
+```bash
+MAPBOX_TOKEN=pk.… SMAA_API_URL=https://… CHAAK_API_URL=https://… AIRE_API_URL=https://… node pruebas/servidor.mjs   # http://localhost:8080
+node --test pruebas/red.test.mjs
 ```
-├── network/map.html          # Main application entry point
-├── assets/css/map.css        # Styling and responsive design
-├── assets/js/
-│   ├── config.js            # Configuration and constants
-│   ├── map.js               # Map initialization and controls
-│   ├── sensors.js           # Sensor data management
-│   ├── chart.js             # Chart functionality
-│   └── utils.js             # Utility functions
-```
-
-## 🚀 Deployment
-
-### Automatic Deployment via cPanel
-
-The repository is configured for automatic deployment to cPanel hosting:
-
-1. **Connect Repository**: Link your cPanel account to this GitHub repository
-2. **Configure Branch**: Set `main` branch for production deployment
-3. **Deploy**: Push changes to trigger automatic deployment
-
-The `.cpanel.yml` file handles the deployment process automatically.
-
-### Manual Deployment
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/yourusername/airegptlivemap.git
-   ```
-
-2. Upload files to your web server:
-   - Copy the `network/` directory to your web root
-   - Ensure the URL structure matches: `yourdomain.com/network/map.html`
-
-## 🔧 Configuration
-
-### API Configuration
-
-Edit `assets/js/config.js` to update:
-
-- **Mapbox Token**: Update `MAPBOX_CONFIG.accessToken`
-- **API Endpoints**: Modify `API_CONFIG` for different data sources
-- **Sensor Tokens**: Update `API_CONFIG.tokens` for new sensors
-- **CORS Proxies**: Add/modify proxy services in `CORS_PROXIES`
-
-### Map Customization
-
-- **Map Style**: Change `MAPBOX_CONFIG.style` for different map themes
-- **Initial View**: Adjust `center` and `zoom` in `MAPBOX_CONFIG`
-- **Sensor Stations**: Update `APP_SETTINGS.activeStations` array
-
-## 📊 Data Sources
-
-The application connects to the Smability API endpoints:
-
-- **Real-time Data**: `http://smability.sidtecmx.com/SmabilityAPI/BioBox`
-- **Historical Data**: `http://smability.sidtecmx.com/SmabilityAPI/GetData`
-
-### Supported Sensors
-
-| Sensor ID | Parameter | Units |
-|-----------|-----------|-------|
-| 2 | Carbon Monoxide | ppb |
-| 3 | Relative Humidity | % |
-| 7 | Ozone | ppb |
-| 9 | PM2.5 | μg/m³ |
-| 12 | Temperature | °C |
-
-## 🎨 Styling
-
-The application uses a responsive CSS design with:
-
-- **Mobile-first approach**: Optimized for mobile devices
-- **Desktop enhancements**: Enhanced features for larger screens
-- **Custom color scheme**: Air quality index color coding
-- **Smooth animations**: CSS transitions and hover effects
-
-## 🔄 Real-time Updates
-
-- **Auto-refresh**: Sensor data updates every 3 seconds
-- **Popup updates**: Live updates in open information popups
-- **Marker colors**: Dynamic color changes based on air quality
-- **Chart data**: Real-time chart updates when panel is open
-
-## 🛠️ Development
-
-### Local Development
-
-1. Clone the repository
-2. Open `network/map.html` in a web browser
-3. For local server (recommended):
-   ```bash
-   python -m http.server 8000
-   # or
-   npx serve .
-   ```
-
-### Code Structure
-
-- **Modular JavaScript**: Separated by functionality
-- **Configuration-driven**: Easy to modify without code changes
-- **Error handling**: Comprehensive error handling and retry logic
-- **Performance optimized**: Efficient data fetching and rendering
-
-## 📱 Browser Support
-
-- **Modern browsers**: Chrome, Firefox, Safari, Edge
-- **Mobile browsers**: iOS Safari, Chrome Mobile
-- **Mapbox GL JS**: Requires WebGL support
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/new-feature`
-3. Commit changes: `git commit -am 'Add new feature'`
-4. Push to branch: `git push origin feature/new-feature`
-5. Submit a Pull Request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🔗 Links
-
-- **Live Application**: [https://smability.io/network/map.html](https://smability.io/network/map.html)
-- **Smability Website**: [https://smability.io](https://smability.io)
-- **AI Assistant**: [https://smability.netlify.app/](https://smability.netlify.app/)
-
-## 📞 Support
-
-For questions or support:
-
-- **WhatsApp**: +52 55 1956 6483
-- **Website**: [smability.io](https://smability.io)
-- **GitHub Issues**: Use the repository's issue tracker
-
-## 🏷️ Version
-
-Current Version: 1.0.0
-
----
-
-Built with ❤️ for better air quality monitoring in Mexico City.

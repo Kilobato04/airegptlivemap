@@ -1,0 +1,241 @@
+(() => {
+'use strict';
+const $ = id => document.getElementById(id), REFRESCO = 60000;
+const NOMBRE = { pm25: 'PM2.5', pm10: 'PM10', o3: 'O₃', no2: 'NO₂', so2: 'SO₂', co: 'CO', h2s: 'H₂S', nh3: 'NH₃', ch4: 'CH₄' }, unidad = k => k.startsWith('pm') ? 'µg/m³' : { nh3: 'ppm', ch4: '%' }[k] || 'ppb';
+const ESCALA = [['#00E400', 'Buena', '0 a 50'], ['#FFFF00', 'Aceptable', '51 a 100'], ['#FF7E00', 'Mala', '101 a 150'], ['#FF0000', 'Muy mala', '151 a 200'], ['#8F3F97', 'Extremadamente mala', 'más de 200']];
+const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, SIN = ic('M4 4l16 16M5 12a10 10 0 0 1 4-2.500M15 9.700a10 10 0 0 1 4 2.300M8.500 15.500a5 5 0 0 1 7 0M12 19v.1');
+// Lo que llega de las APIs se escribe como texto, nunca como HTML.
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), color = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#64748b';
+const miles = v => Math.round(v).toLocaleString('es-MX'), hora = t => new Date(t * 1000).toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const hace = s => { s = Math.max(0, s); const f = (n, a, b) => `hace ${n} ${n === 1 ? a : b}`; return s < 90 ? 'hace un momento' : s < 5400 ? `hace ${Math.round(s / 60)} min` : s < 129600 ? `hace ${Math.round(s / 3600)} h` : f(Math.round(s / 86400), 'día', 'días') };
+const ahora = () => Date.now() / 1000, conIndice = p => p.enLinea && p.nivel;
+const CLIMA = { temperatura: ['Temperatura', '°C'], humedad: ['Humedad', '%'], viento: ['Viento', 'm/s'], lluvia: ['Lluvia', 'mm/h'], presion: ['Presión', 'hPa'], radiacion: ['Radiación solar', 'W/m²'] }, DECIMALES = { temperatura: 1, viento: 1, lluvia: 1, nh3: 1, ch4: 2 };
+const conDecimales = (k, v) => DECIMALES[k] ? v.toFixed(DECIMALES[k]) : miles(v), grados = p => p.clima?.temperatura != null ? `${Math.round(p.clima.temperatura)}°` : '–';
+const numero = p => p.n == null ? '+200' : p.n;
+
+const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, lista: 'smability', sel: null, serie: 'indice', sobre: null, hist: new Map() };
+let mapa = null;
+
+// La misma barra de AireGPT.
+$('leyenda').innerHTML = `<h2>Índice de calidad del aire</h2><ul>${ESCALA.map(([c, n, r]) => `<li style="--c:${c}" title="${n}, ${r}">${n.replace('Extremadamente mala', 'Extrema')}</li>`).join('')}</ul><div class="cor"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>+</span></div><p>IAS en México, AQI en Guatemala</p>`;
+
+// Íconos de las fichas de AireGPT.
+const GAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="14" r="4.5"/><circle cx="17" cy="8" r="3"/><path d="M12 11.5l2.4-1.7"/></svg>', PARTICULAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="8" r="2"/><circle cx="16" cy="6" r="1.3"/><circle cx="15" cy="14" r="2.6"/><circle cx="7" cy="17" r="1.3"/></svg>';
+const TEMPERATURA = ic('M14 14.8V4.5a2.5 2.5 0 0 0-5 0v10.3a4.5 4.5 0 1 0 5 0z'), GOTA = ic('M12 3l5.7 5.7a8 8 0 1 1-11.4 0z'), PILA = ic('M4 8h13v8H4zM20 11v2'), TELEGRAM = ic('M21 4L2.5 11.3l6 2.2L18 7l-7.2 8 6.7 5zM8.500 13.500V20l3-3.600'), VIENTO = ic('M9.6 4.6A2 2 0 1 1 11 8H2m10.6 11.4A2 2 0 1 0 14 16H2m15.7-8.3A2.5 2.5 0 1 1 19.5 12H2'), LLUVIA = ic('M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.8A7 7 0 1 0 4 14.9M16 14v6M8 14v6M12 16v6'), PRESION = ic('M4 17a9 9 0 1 1 16 0M12 14l4-5'), SOL = ic('M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5');
+const VENTANA = v => (/(\d+) h/.exec(v || '') || [])[0] || '';
+
+// El arco del visor: un tramo por categoría, una marca en cada quiebre y el punto en el valor.
+const ESC_AQI = [['#00E400', 0, 50], ['#FFFF00', 51, 100], ['#FF7E00', 101, 150], ['#FF0000', 151, 200], ['#8F3F97', 201, 300], ['#7E0023', 301, 500]];
+function arco(p) {
+  const E = p.indice === 'AQI' ? ESC_AQI : ESC_AQI.slice(0, 5), n = E.length, i = p.nivel - 1, r = 57;
+  const xy = (f, q = r) => { const a = (135 + 270 * f) * Math.PI / 180; return `${(66 + q * Math.cos(a)).toFixed(2)} ${(66 + q * Math.sin(a)).toFixed(2)}` };
+  const f = (i + (p.n == null ? .5 : Math.min(1, Math.max(0, (p.n - E[i][1]) / (E[i][2] - E[i][1]))))) / n, h = .043;
+  const tramo = (a, b, c) => b - a > .002 ? `<path d="M${xy(a)}A${r} ${r} 0 0 1 ${xy(b)}" stroke="${c}"/>` : '';
+  const t = E.map(([c], k) => tramo(k / n, Math.min((k + 1) / n, f - h), c) + tramo(Math.max(k / n, f + h), (k + 1) / n, c)).join('');
+  const [x, y] = xy(f).split(' ');
+  return `<svg class="arc" viewBox="0 0 132 132" role="img" aria-label="${esc(p.indice)} ${numero(p)}"><g stroke-width="5" stroke-linecap="butt">${t}</g><g stroke="#94a3b8" stroke-width="1.5">${E.slice(1).map((_, k) => `<path d="M${xy((k + 1) / n, r - 5)}L${xy((k + 1) / n, r - 9)}"/>`).join('')}</g><circle cx="${x}" cy="${y}" r="6.5" fill="${color(p.color)}" stroke="#fff" stroke-width="2.5"/><text class="n" x="66" y="75" text-anchor="middle">${numero(p)}</text><text class="s" x="66" y="94" text-anchor="middle">${esc(p.indice)}</text></svg>`;
+}
+
+/* ---------- mapa ---------- */
+// El mismo estilo que map.airegpt.ai (rainappcdmx, public/js/app.js). Es de la cuenta kilobato: el token debe ser de esa cuenta.
+const ESTILO = 'mapbox://styles/kilobato/cmkm0j41j009001rz6opkd82a', RESERVA = 'mapbox://styles/mapbox/dark-v11';
+function iniciaMapa() {
+  const token = (window.RED_CONFIG || {}).mapboxToken;
+  if (!window.mapboxgl || !token) return avisa(token ? 'No se pudo cargar el mapa. Revisa tu conexión.' : 'Falta configurar el token de Mapbox.');
+  mapboxgl.accessToken = token;
+  const [lon, lat, zoom] = document.querySelector('#ciudades .on').dataset.c.split(',').map(Number);
+  try { mapa = new mapboxgl.Map({ container: 'mapa', style: ESTILO, center: [lon, lat], zoom: innerWidth < 821 ? zoom - .7 : zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false }) }
+  catch (e) { return avisa('Este navegador no puede mostrar el mapa. La lista de equipos sí funciona.') }
+  // Si el token no puede leer el estilo propio, entra el oscuro de Mapbox en vez de quedar vacío.
+  let listo = false; mapa.once('style.load', () => { listo = true });
+  mapa.on('error', e => { if (!listo && [401, 403, 404].includes(e.error?.status)) { listo = true; console.warn('Estilo propio no disponible', e.error.status); mapa.setStyle(RESERVA) } });
+  mapa.touchZoomRotate.disableRotation();
+  mapa.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
+  mapa.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
+  mapa.addControl(new mapboxgl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'bottom-right');
+  mapa.on('zoomend', separa); mapa.on('resize', separa);
+  mapa.on('click', () => { cierraFicha(); abreLista(false) });
+}
+function avisa(t) { $('aviso').textContent = t || ''; $('aviso').hidden = !t }
+
+function pintaMarcas() {
+  if (!mapa) return;
+  for (const [id, m] of est.marcas) if (est.puntos.get(id)?.lat == null) { m.remove(); est.marcas.delete(id) }
+  for (const p of est.puntos.values()) {
+    if (p.lat == null) continue;
+    let m = est.marcas.get(p.id);
+    if (!m) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.onclick = e => { e.stopPropagation(); abreFicha(p.id) };
+      m = new mapboxgl.Marker({ element: b }).setLngLat([p.lon, p.lat]).addTo(mapa); est.marcas.set(p.id, m);
+    }
+    m.setLngLat([p.lon, p.lat]);
+    const b = m.getElement(), i = conIndice(p), pon = { mk: 1, s: p.red === 'smability', o: p.red === 'oficial', off: !i && !p.clima, cl: !!p.clima, sel: est.sel === p.id };
+    for (let n = 1; n < 7; n++) pon['n' + n] = i && p.nivel === n;
+    // Mapbox pone sus propias clases en el elemento: solo se tocan las nuestras.
+    for (const [c, v] of Object.entries(pon)) b.classList.toggle(c, !!v);
+    b.style.setProperty('--c', color(p.color)); b.hidden = !est.ver[p.red];
+    b.innerHTML = i ? numero(p) : p.clima ? grados(p) : p.enLinea ? '–' : SIN;
+    b.setAttribute('aria-label', `${p.nombre}: ${i ? `${p.indice} ${numero(p)}, ${p.categoria}` : p.clima ? `clima, ${grados(p)}` : p.enLinea ? 'sin índice' : 'sin señal'}`);
+  }
+  separa();
+}
+// Equipos muy juntos se taparían: cada uno se dibuja en el hueco libre más cercano a su lugar. Al acercar el mapa regresa a su posición exacta.
+// Los que están en línea se acomodan primero y solo entre ellos; los apagados tampoco quedan debajo de la red oficial.
+function separa() {
+  if (!mapa) return;
+  const L = [...est.puntos.values()].filter(p => est.marcas.has(p.id) && est.ver[p.red]), puestos = [];
+  const lugar = p => { const q = mapa.project([p.lon, p.lat]); return { x: q.x, y: q.y, r: p.red === 'oficial' ? 14 : p.enLinea ? 20 : 13 } };
+  const pon = (p, otros) => {
+    const q = lugar(p), libre = (x, y) => otros.every(o => Math.hypot(o.x - x, o.y - y) >= o.r + q.r + 1);
+    let d = [0, 0];
+    busca: for (let r = 0; r <= 96; r += 6) for (let a = 0; a < (r ? 16 : 1); a++) { const x = r * Math.cos(a * Math.PI / 8), y = r * Math.sin(a * Math.PI / 8); if (libre(q.x + x, q.y + y)) { d = [x, y]; break busca } }
+    puestos.push({ x: q.x + d[0], y: q.y + d[1], r: q.r }); est.marcas.get(p.id).setOffset(d);
+  };
+  const propios = L.filter(p => p.red === 'smability').sort((a, b) => a.id.localeCompare(b.id));
+  for (const p of propios.filter(p => p.enLinea)) pon(p, puestos);
+  const oficiales = L.filter(p => p.red === 'oficial').map(lugar);
+  for (const p of propios.filter(p => !p.enLinea)) pon(p, [...puestos, ...oficiales]);
+}
+
+/* ---------- lista de equipos ---------- */
+function pintaLista() {
+  // Sin coordenadas en la API no hay dónde dibujarlo: va en la nota, y pasa solo al mapa y a la lista en cuanto la API las traiga.
+  const de = red => [...est.puntos.values()].filter(p => p.red === red), T = de('smability'), L = T.filter(p => p.lat != null), sin = T.filter(p => p.lat == null), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
+  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
+  // Red oficial: primero la que marca el índice más alto; sin número es Extremadamente mala.
+  const O = de('oficial'), oOn = O.filter(p => p.enLinea).sort((a, b) => (b.n ?? 999) - (a.n ?? 999) || a.nombre.localeCompare(b.nombre)), oOff = O.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
+  // El resumen suma las dos redes; cada pestaña lleva su propia cuenta.
+  $('cuenta').innerHTML = L.length + O.length ? `<i class="pt on"></i>${on.length + oOn.length} en línea<i class="pt"></i>${off.length + oOff.length} sin señal` : 'Sin datos';
+  const g = (t, a) => a.length ? `<h2>${t} (${a.length})</h2>${a.map(it).join('')}` : '';
+  const act = document.activeElement?.closest?.('#lista button'), foco = act && (act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : `[data-lista=${act.dataset.lista}]`), of = est.lista === 'oficial';
+  const pest = (red, t, n) => `<button data-lista="${red}" aria-pressed="${est.lista === red}">${t}<small>${n}</small></button>`;
+  $('lista').innerHTML = `<div class="pest" role="group" aria-label="Red">${pest('smability', 'Smability', T.length)}${pest('oficial', 'Red oficial', O.length)}</div>` + (of ? g('En línea', oOn) + g('Sin señal', oOff) || '<p class="gris">No se pudo cargar la red oficial.</p>' : g('En línea', on) + g('Sin señal', off) + (sin.length ? `<div class="ubicar"><h2>Por ubicar (${sin.length})</h2><ul>${sin.map(p => `<li><i class="pt${p.enLinea ? ' on' : ''}"></i><b>${esc(p.nombre)}</b><span>${p.enLinea ? 'en línea' : p.falla ? 'no respondió' : `último dato ${hace(ahora() - p.ultimo)}`}</span></li>`).join('')}</ul><p>Aparecerán en el mapa en cuanto la API traiga sus coordenadas.</p></div>` : '') || '<p class="gris">No se pudo cargar la lista de equipos.</p>');
+  if (foco) $('lista').querySelector(foco)?.focus({ preventScroll: true });
+}
+function abreLista(v) { $('lista').hidden = !v; $('bred').setAttribute('aria-expanded', v) }
+$('bred').onclick = () => { const v = $('lista').hidden; if (v) cierraFicha(); abreLista(v) };
+$('lista').onclick = e => {
+  const t = e.target.closest('[data-lista]'); if (t) { est.lista = t.dataset.lista; pintaLista(); $('lista').scrollTop = 0; return }
+  const b = e.target.closest('.it'), p = b && est.puntos.get(b.dataset.id); if (!p || p.lat == null) return;
+  if (!est.ver[p.red]) capa(p.red, true);
+  mapa?.easeTo({ center: [p.lon, p.lat], zoom: Math.max(mapa.getZoom(), 13), offset: innerWidth < 821 ? [0, -innerHeight * .22] : [0, 0] }); marcaCiudad(null);
+  if (innerWidth < 821) abreLista(false);
+  abreFicha(p.id);
+};
+
+/* ---------- ficha ---------- */
+// Historial por hora: una serie a la vez, con su valor al tocar o recorrer las barras.
+const SERIES = { indice: '', pm25: 'PM2.5', pm10: 'PM10', o3: 'O₃', no2: 'NO₂', so2: 'SO₂', co: 'CO', h2s: 'H₂S', nh3: 'NH₃', ch4: 'CH₄', temperatura: 'Temp.', humedad: 'Humedad', viento: 'Viento', lluvia: 'Lluvia', presion: 'Presión', radiacion: 'Radiación' };
+const uni = k => k === 'indice' ? '' : CLIMA[k]?.[1] || unidad(k);
+const cifra = (k, q) => k === 'indice' ? numero({ n: q[0] }) : conDecimales(k, q[0]);
+const dia = t => new Date(t * 1000).toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', weekday: 'short', day: 'numeric' });
+function serieActual() { const H = est.hist.get(est.sel), S = H && H.series; return S && { H, k: S[est.serie] ? est.serie : S.indice ? 'indice' : Object.keys(SERIES).find(x => S[x]), S } }
+function topeDe(v) { // siguiente número redondo para el eje
+  const m = Math.max(...v, 1), e = 10 ** Math.floor(Math.log10(m)); return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(x => x * e).find(x => x >= m);
+}
+function lectura() {
+  const a = serieActual(); if (!a) return; const { H, k, S } = a, V = S[k], ult = V ? V.findLastIndex(Boolean) : -1; if (!V) return;
+  const i = est.sobre != null && est.sobre < V.length ? est.sobre : ult, q = V[i], t = H.fin - (V.length - 1 - i) * 3600;
+  if (V) $('lec').innerHTML = `<b>${q ? `${cifra(k, q)} <small>${uni(k) || esc(est.puntos.get(est.sel).indice)}</small>` : 'Sin dato'}</b><span>${dia(t - 3600)}, ${hora(t - 3600)} a ${hora(t)}</span>`;
+  [...$('ficha').querySelectorAll('.ba i')].forEach((e, j) => e.classList.toggle('sob', j === i));
+}
+function barras(p) {
+  const H = est.hist.get(p.id), a = H && H.series ? serieActual() : null;
+  if (H === 'error') return '<p class="esp">No se pudo cargar el historial. Se reintenta en un minuto.</p>';
+  if (!a) return '<p class="esp">Cargando historial</p>';
+  const { k, S } = a, V = S[k]; if (!V) return '<p class="esp">Sin horas completas en este periodo.</p>';
+  // La presión cambia muy poco: su eje no empieza en 0.
+  const alto = q => q[0] ?? 250, vs = V.filter(Boolean).map(alto), piso = k === 'presion' ? Math.floor(Math.min(...vs) / 5) * 5 - 5 : 0, top = k === 'presion' ? Math.ceil(Math.max(...vs) / 5) * 5 + 5 : k === 'indice' ? Math.max(50, Math.ceil(Math.max(...vs) / 50) * 50) : topeDe(vs), t0 = H.fin - V.length * 3600;
+  const v = (p.valores || []).find(q => q.k === k), nota = v ? v.ventana + ', por hora' : k === 'indice' ? 'Índice por hora' : 'Promedio por hora';
+  return `<div class="chips" role="group" aria-label="Variable">${Object.keys(SERIES).filter(x => S[x]).map(x => `<button data-serie="${x}" aria-pressed="${x === k}">${SERIES[x] || esc(p.indice)}</button>`).join('')}</div>
+  <div id="lec" aria-live="polite"></div>
+  <div class="gf"><div class="eje"><span>${miles(top)}</span><span>${(top + piso) / 2 >= 10 ? miles((top + piso) / 2) : (top + piso) / 2}</span><span>${piso}</span></div><div class="ba" role="img" aria-label="${SERIES[k] || esc(p.indice)}, ${V.length} horas, de ${Math.min(...vs)} a ${Math.max(...vs)}">${V.map(q => q ? `<i style="--h:${Math.max(0, (alto(q) - piso) / (top - piso) * 100).toFixed(1)};--c:${q[1] ? color(q[1]) : 'var(--acc)'}"></i>` : '<i class="no"></i>').join('')}</div></div>
+  <div class="ej">${[0, 1 / 3, 2 / 3].map(f => { const t = t0 + V.length * f * 3600; return `<span>${dia(t)}<br>${hora(t)}</span>` }).join('')}<span>${dia(H.fin)}<br>${hora(H.fin)}</span></div><p class="vent">${esc(nota)}</p>`;
+}
+function pintaFicha() {
+  const p = est.puntos.get(est.sel); if (!p) return cierraFicha();
+  const i = conIndice(p), s = p.red === 'smability', d = ahora() - p.ultimo;
+  const ext = [p.temperatura != null && `${TEMPERATURA}${Number(p.temperatura).toFixed(1)} °C`, p.humedad != null && `${GOTA}${Math.round(p.humedad)} %`, s && p.enLinea && p.bateria != null && `${PILA}Batería ${Math.min(100, Math.round(p.bateria))} %`].filter(Boolean);
+  const act = $('ficha').contains(document.activeElement) && document.activeElement, arriba = $('ficha').scrollTop, corre = $('ficha').querySelector('.chips')?.scrollLeft || 0;
+  const foco = act && (act.dataset.serie ? `.chips [data-serie=${act.dataset.serie}]` : act.dataset.fila ? `[data-fila=${act.dataset.fila}]` : act.classList.contains('co') ? '.co' : '.ce');
+  $('ficha').innerHTML = `<div class="fh"><div><h2>${p.tipo === 'clima' ? 'Estación meteorológica CHAAK' : s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x co" aria-label="Compartir">${ic('M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7')}</button><button class="x ce" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
+  <div class="est"><i class="pt${p.enLinea ? ' on' : ''}"></i>${p.enLinea ? `En línea, dato de ${hace(d)}` : `Sin señal, último dato ${hace(d)}`}</div>
+  ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600)} a ${hora(p.hora)}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${miles(p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.clima ? `<dl class="clm">${Object.entries(p.clima).filter(([k]) => CLIMA[k]).map(([k, v]) => `<div data-serie="${k}">${{ temperatura: TEMPERATURA, humedad: GOTA, viento: VIENTO, lluvia: LLUVIA, presion: PRESION, radiacion: SOL }[k]}<dt><button data-serie="${k}" data-fila="${k}" aria-label="Ver historial de ${CLIMA[k][0]}">${CLIMA[k][0]}</button></dt><dd>${conDecimales(k, v)} <small>${CLIMA[k][1]}</small></dd></div>`).join('')}</dl>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
+  ${p.calibrar?.length ? `<p class="nota">Conviene calibrar ${p.calibrar.map(k => NOMBRE[k]).join(' y ')}: el valor puede salir alto.</p>` : ''}
+  ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} data-serie="${q.k}" style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt><button data-serie="${q.k}" data-fila="${q.k}" aria-label="Ver historial de ${NOMBRE[q.k]}">${NOMBRE[q.k]}</button> <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}${q.sinCalibrar ? '<em class="sc">Sin calibrar</em>' : ''}</dt><dd>${conDecimales(q.k, q.v)} <small>${unidad(q.k)}</small></dd>${q.color ? '<i></i>' : ''}</div>`).join('')}</dl>` : ''}
+  ${p.enLinea ? `<div class="gr"><h4>Últimas ${est.hist.get(p.id)?.horas || (s && !p.legacy ? 48 : 36)} horas</h4>${barras(p)}</div>` : ''}
+  ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}
+  <div class="enl"><a href="https://t.me/airegptcdmx_bot" target="_blank" rel="noopener">${TELEGRAM}Pregúntale a AIreGPT</a><a href="https://airegpt.ai/" target="_blank" rel="noopener">Sitio de AIreGPT</a></div>`;
+  $('ficha').scrollTop = arriba; const c = $('ficha').querySelector('.chips'); if (c) c.scrollLeft = corre;
+  lectura(); if (foco) $('ficha').querySelector(foco)?.focus({ preventScroll: true });
+}
+async function pideHistorial(p) {
+  const v = est.hist.get(p.id); if (v && v !== 'error' && v.fin >= (p.hora || Math.floor(ahora() / 3600) * 3600)) return;
+  let r; try { const q = await fetch(`/api/historial/${encodeURIComponent(p.id)}`); if (!q.ok) throw 0; r = await q.json() } catch { r = v || 'error' }
+  est.hist.set(p.id, r); if (est.sel === p.id) pintaFicha();
+}
+function abreFicha(id) {
+  const p = est.puntos.get(id); if (!p) return;
+  if (innerWidth < 821) abreLista(false);
+  est.sel = id; est.sobre = null; $('ficha').hidden = false; $('ficha').scrollTop = 0; pintaFicha(); pintaMarcas();
+  // En celular la ficha sube desde abajo: si tapa el punto, el mapa se recorre.
+  if (mapa && p.lat != null && innerWidth < 821 && !mapa.isMoving()) { const y = mapa.project([p.lon, p.lat]).y; if (y > innerHeight * .38 || y < 200) mapa.easeTo({ center: [p.lon, p.lat], offset: [0, -innerHeight * .22] }) }
+  if (p.enLinea) pideHistorial(p);
+  history.replaceState(null, '', `?estacion=${encodeURIComponent(id)}`);
+}
+// En el celular abre el menú de compartir del sistema (WhatsApp, Telegram, etc.); donde no lo hay, copia el enlace.
+async function comparte(p) {
+  const url = `${location.origin}/?estacion=${encodeURIComponent(p.id)}`, text = conIndice(p) ? `Calidad del aire en ${p.nombre}: ${p.indice} ${numero(p)}, ${p.categoria}` : `${p.nombre} en la Red Smability`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ title: 'Red Smability', text, url }).catch(() => {});
+  let t = 'Enlace copiado'; try { await navigator.clipboard.writeText(`${text}\n${url}`) } catch { t = url }
+  avisa(t); setTimeout(() => { if ($('aviso').textContent === t) avisa('') }, 4000);
+}
+function cierraFicha() { if (!est.sel) return; est.sel = null; $('ficha').hidden = true; pintaMarcas(); history.replaceState(null, '', location.pathname) }
+$('ficha').onclick = e => {
+  if (e.target.closest('.co')) return comparte(est.puntos.get(est.sel));
+  if (e.target.closest('.ce')) return cierraFicha();
+  const b = e.target.closest('[data-serie]'); if (!b) return;
+  est.serie = b.dataset.serie; pintaFicha();
+  const c = $('ficha').querySelector('.chips'), m = c?.querySelector('[aria-pressed=true]');
+  if (m) c.scrollLeft = m.offsetLeft - c.offsetLeft - (c.clientWidth - m.offsetWidth) / 2;
+  // Desde una fila de arriba, la gráfica puede quedar fuera de la vista.
+  if (b.closest('dl')) $('ficha').querySelector('.gr').scrollIntoView({ block: 'end', behavior: 'smooth' });
+};
+// Recorrer la gráfica con el dedo o el ratón. Al soltar el ratón fuera vuelve a la última hora.
+const recorre = e => { const g = e.target.closest('.ba'), c = g.getBoundingClientRect(), n = g.children.length; est.sobre = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - c.left) / c.width * n))); lectura() };
+$('ficha').addEventListener('pointerdown', e => { if (e.target.closest('.ba')) recorre(e) });
+$('ficha').addEventListener('pointermove', e => { if (e.target.closest?.('.ba')) recorre(e) });
+$('ficha').addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && e.target.closest('.ba') && !e.relatedTarget?.closest?.('.ba')) { est.sobre = null; lectura() } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { cierraFicha(); abreLista(false) } });
+
+/* ---------- controles ---------- */
+function marcaCiudad(b) { for (const x of $('ciudades').children) x.classList.toggle('on', x === b) }
+$('ciudades').onclick = e => { const b = e.target.closest('button'); if (!b) return; const [lon, lat, z] = b.dataset.c.split(',').map(Number); cierraFicha(); marcaCiudad(b); mapa?.flyTo({ center: [lon, lat], zoom: innerWidth < 821 ? z - .7 : z, duration: 1200 }) };
+function capa(red, v) { est.ver[red] = v; document.querySelector(`[data-red="${red}"]`).setAttribute('aria-pressed', v); if (!v && est.puntos.get(est.sel)?.red === red) cierraFicha(); pintaMarcas() }
+$('capas').onclick = e => { const b = e.target.closest('button'); if (b) capa(b.dataset.red, !est.ver[b.dataset.red]) };
+
+/* ---------- datos ---------- */
+let ultima = 0, pidiendo = false;
+async function carga() {
+  if (pidiendo) return; pidiendo = true;
+  try {
+    const r = await fetch('/api/red'); if (!r.ok) throw 0; const d = await r.json();
+    // Si una de las dos redes no respondió, se queda lo último que se vio de ella.
+    for (const red of ['smability', 'oficial']) if (d[red]) {
+      const antes = new Map(est.puntos);
+      for (const [id, p] of antes) if (p.red === red && !(d.incompleto && (p.tipo === 'clima' || p.legacy))) est.puntos.delete(id);
+      for (const p of d[red]) { const a = p.falla && antes.get(p.id); est.puntos.set(p.id, a ? { ...a, enLinea: p.enLinea, ultimo: p.ultimo, bateria: p.bateria } : p) }
+    }
+    ultima = Date.now(); if (mapa) avisa(!d.smability ? 'Los equipos Smability no respondieron. Se reintenta en un minuto.' : !d.oficial ? 'La red oficial no respondió. Se reintenta en un minuto.' : '');
+  } catch { avisa(est.puntos.size ? 'No se pudo actualizar. Se reintenta en un minuto.' : 'No se pudieron cargar los datos. Se reintenta en un minuto.') }
+  pidiendo = false; pintaMarcas(); pintaLista();
+  if (est.sel) { pintaFicha(); const p = est.puntos.get(est.sel); if (p?.enLinea) pideHistorial(p) }
+}
+setInterval(() => { if (!document.hidden) carga() }, REFRESCO);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - ultima > REFRESCO) carga() });
+iniciaMapa();
+// ?station= es la forma de los enlaces compartidos desde la versión anterior: traen el nombre, sin acentos.
+const Q = new URLSearchParams(location.search), pedida = Q.get('estacion') || Q.get('station'), liso = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+carga().then(() => { const p = pedida && (est.puntos.get(pedida) || [...est.puntos.values()].find(p => liso(p.nombre) === liso(pedida))); if (p) { if (p.lat != null) { mapa?.jumpTo({ center: [p.lon, p.lat], zoom: 13 }); marcaCiudad(null) } abreFicha(p.id) } });
+})();
