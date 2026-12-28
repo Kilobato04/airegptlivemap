@@ -20,6 +20,10 @@ test('estación oficial: CO de ppm a ppb, hora en UTC-6 y sin índice si no es a
   assert.equal(estacion({ ...s, reading_status: 'stale' }).enLinea, false);
   assert.equal(estacion({ ...s, latitude: null }), null);
 });
+test('un gas que la estación no reporta no sale, aunque la API lo mande vacío', () => {
+  const s = { station_id: 'AAA', latitude: '19.4', longitude: '-99.1', reading_time_UTC6: '2026-12-28 13:00', reading_status: 'current', pollutants: { o3: { avg_1h: { value: 40 } }, no2: { avg_1h: { value: null } }, so2: null, co: {}, pm10: { avg_1h: { value: 50 } }, pm25: { avg_12h: { value: '' } } } };
+  assert.deepEqual(estacion(s).valores.map(v => v.k), ['o3']);
+});
 test('historial: 24 horas con huecos', () => {
   const h = historial({ pm10: [{ timestamp: '2026-12-28 13:00', value: 20 }, { timestamp: '2026-12-28 11:00', value: 90 }] });
   assert.equal(h.fin, epoca('2026-12-28 13:00')); assert.equal(h.horas.length, 24); assert.equal(h.horas[22], null); assert.equal(h.horas[21].color, '#FF7E00');

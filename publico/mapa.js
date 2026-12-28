@@ -14,7 +14,25 @@ const numero = p => p.n == null ? '+200' : p.n;
 const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, sel: null, hist: new Map() };
 let mapa = null;
 
-$('leyenda').innerHTML = `<ul>${ESCALA.map(([c, n, r]) => `<li style="--c:${c}" title="${r}"><i></i>${n.replace('Extremadamente', 'Ext.')}</li>`).join('')}</ul><p>IAS en México. En Guatemala, AQI de la EPA.</p>`;
+// La misma barra de AireGPT.
+$('leyenda').innerHTML = `<h2>Índice de calidad del aire</h2><ul>${ESCALA.map(([c, n, r]) => `<li style="--c:${c}" title="${n}, ${r}">${n.replace('Extremadamente mala', 'Extrema')}</li>`).join('')}</ul><div class="cor"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>+</span></div><p>IAS en México, AQI en Guatemala</p>`;
+
+// Íconos de las fichas de AireGPT.
+const GAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="14" r="4.5"/><circle cx="17" cy="8" r="3"/><path d="M12 11.5l2.4-1.7"/></svg>', PARTICULAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="8" r="2"/><circle cx="16" cy="6" r="1.3"/><circle cx="15" cy="14" r="2.6"/><circle cx="7" cy="17" r="1.3"/></svg>';
+const TEMPERATURA = ic('M14 14.8V4.5a2.5 2.5 0 0 0-5 0v10.3a4.5 4.5 0 1 0 5 0z'), GOTA = ic('M12 3l5.7 5.7a8 8 0 1 1-11.4 0z'), PILA = ic('M4 8h13v8H4zM20 11v2');
+const VENTANA = v => (/(\d+) h/.exec(v || '') || [])[0] || '';
+
+// El arco del visor: un tramo por categoría, una marca en cada quiebre y el punto en el valor.
+const ESC_AQI = [['#00E400', 0, 50], ['#FFFF00', 51, 100], ['#FF7E00', 101, 150], ['#FF0000', 151, 200], ['#8F3F97', 201, 300], ['#7E0023', 301, 500]];
+function arco(p) {
+  const E = p.indice === 'AQI' ? ESC_AQI : ESC_AQI.slice(0, 5), n = E.length, i = p.nivel - 1, r = 57;
+  const xy = (f, q = r) => { const a = (135 + 270 * f) * Math.PI / 180; return `${(66 + q * Math.cos(a)).toFixed(2)} ${(66 + q * Math.sin(a)).toFixed(2)}` };
+  const f = (i + (p.n == null ? .5 : Math.min(1, Math.max(0, (p.n - E[i][1]) / (E[i][2] - E[i][1]))))) / n, h = .043;
+  const tramo = (a, b, c) => b - a > .002 ? `<path d="M${xy(a)}A${r} ${r} 0 0 1 ${xy(b)}" stroke="${c}"/>` : '';
+  const t = E.map(([c], k) => tramo(k / n, Math.min((k + 1) / n, f - h), c) + tramo(Math.max(k / n, f + h), (k + 1) / n, c)).join('');
+  const [x, y] = xy(f).split(' ');
+  return `<svg class="arc" viewBox="0 0 132 132" role="img" aria-label="${esc(p.indice)} ${numero(p)}"><g stroke-width="5" stroke-linecap="butt">${t}</g><g stroke="#94a3b8" stroke-width="1.5">${E.slice(1).map((_, k) => `<path d="M${xy((k + 1) / n, r - 5)}L${xy((k + 1) / n, r - 9)}"/>`).join('')}</g><circle cx="${x}" cy="${y}" r="6.5" fill="${color(p.color)}" stroke="#fff" stroke-width="2.5"/><text class="n" x="66" y="75" text-anchor="middle">${numero(p)}</text><text class="s" x="66" y="94" text-anchor="middle">${esc(p.indice)}</text></svg>`;
+}
 
 /* ---------- mapa ---------- */
 function iniciaMapa() {
@@ -86,13 +104,13 @@ function barras(p) {
 function pintaFicha() {
   const p = est.puntos.get(est.sel); if (!p) return cierraFicha();
   const i = conIndice(p), s = p.red === 'smability', d = ahora() - p.ultimo;
-  const ext = [p.temperatura != null && `${Number(p.temperatura).toFixed(1)} °C`, p.humedad != null && `${Math.round(p.humedad)} % de humedad`, s && p.enLinea && p.bateria != null && `Batería ${Math.min(100, Math.round(p.bateria))} %`].filter(Boolean);
+  const ext = [p.temperatura != null && `${TEMPERATURA}${Number(p.temperatura).toFixed(1)} °C`, p.humedad != null && `${GOTA}${Math.round(p.humedad)} %`, s && p.enLinea && p.bateria != null && `${PILA}Batería ${Math.min(100, Math.round(p.bateria))} %`].filter(Boolean);
   const foco = $('ficha').contains(document.activeElement), arriba = $('ficha').scrollTop;
   $('ficha').innerHTML = `<div class="fh"><div><h2>${s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
   <div class="est"><i class="pt${p.enLinea ? ' on' : ''}"></i>${p.enLinea ? `En línea, dato de ${hace(d)}` : `Sin señal, último dato ${hace(d)}`}</div>
-  ${i ? `<div class="ind"><span class="val n${+p.nivel}" style="--c:${color(p.color)}">${numero(p)}</span><div><b>${esc(p.categoria)}</b><small>${esc(p.indice)} por ${NOMBRE[p.max]}, ${hora(p.hora - 3600)} a ${hora(p.hora)}</small></div></div>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
+  ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600)} a ${hora(p.hora)}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${miles(p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
   ${p.calibrar?.length ? `<p class="nota">Conviene calibrar ${p.calibrar.map(k => NOMBRE[k]).join(' y ')}: el valor puede salir alto.</p>` : ''}
-  ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div style="--c:${color(q.color)}"><i></i><dt>${NOMBRE[q.k]}<small>${esc(q.ventana)}</small></dt><dd>${miles(q.v)} <small>${unidad(q.k)}</small></dd></div>`).join('')}</dl>` : ''}
+  ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt>${NOMBRE[q.k]} <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}</dt><dd>${miles(q.v)} <small>${unidad(q.k)}</small></dd><i></i></div>`).join('')}</dl>` : ''}
   ${p.enLinea ? `<div class="gr"><h4>${esc(p.indice)} de las últimas 24 horas</h4>${barras(p)}</div>` : ''}
   ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}`;
   $('ficha').scrollTop = arriba; if (foco) $('ficha').querySelector('.x').focus({ preventScroll: true });
@@ -106,6 +124,8 @@ function abreFicha(id) {
   const p = est.puntos.get(id); if (!p) return;
   if (innerWidth < 821) abreLista(false);
   est.sel = id; $('ficha').hidden = false; $('ficha').scrollTop = 0; pintaFicha(); pintaMarcas();
+  // En celular la ficha sube desde abajo: si tapa el punto, el mapa se recorre.
+  if (mapa && p.lat != null && innerWidth < 821 && !mapa.isMoving()) { const y = mapa.project([p.lon, p.lat]).y; if (y > innerHeight * .38 || y < 200) mapa.easeTo({ center: [p.lon, p.lat], offset: [0, -innerHeight * .22] }) }
   if (p.red === 'oficial' && p.enLinea) pideHistorial(p);
   history.replaceState(null, '', `?estacion=${encodeURIComponent(id)}`);
 }

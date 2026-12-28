@@ -7,7 +7,7 @@ const VENTANA = { ...IASFIJO.VENTANA, so2: 'Promedio de 1 h' };
 const PROMEDIO = { pm25: 'avg_12h', pm10: 'avg_12h', o3: 'avg_1h', no2: 'avg_1h', so2: 'avg_1h', co: 'avg_8h' };
 export const VARIABLES = Object.keys(PROMEDIO);
 // El CO llega en ppm, aunque la API lo rotula ppb. Se pasa a ppb, la unidad del visor.
-const valor = (k, v) => v == null || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v) * (k === 'co' ? 1000 : 1);
+const valor = (k, v) => v == null || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v) * (k === 'co' ? 1000 : 1);
 
 // `v`: concentración por contaminante. Gana el valor más alto; sin número (Extremadamente mala) va primero.
 export function indice(v) {
