@@ -28,10 +28,17 @@
   <button data-c="-99.150,19.470,9.7" class="on">CDMX</button><button data-c="-103.380,20.640,10.5">Guadalajara</button><button data-c="-90.525,14.607,12">Guatemala</button>
 </nav>
 <div id="capas" role="group" aria-label="Redes en el mapa">
-  <button data-red="smability" aria-pressed="true"><i class="cu"></i>Smability</button><button data-red="oficial" aria-pressed="true"><i class="ci"></i>Red oficial</button>
+  <button data-red="smability" aria-pressed="true"><i class="cu"></i>Smability</button><button data-red="oficial" aria-pressed="true"><i class="ci"></i>Red oficial</button><button data-linea aria-pressed="false">Solo en línea</button>
 </div>
 <p id="aviso" role="status" hidden></p>
-<section id="lista" aria-label="Equipos y estaciones" hidden></section>
+<section id="lista" aria-label="Equipos y estaciones" hidden>
+  <div class="cab">
+    <div class="pest" role="group" aria-label="Red"><button data-lista="smability"></button><button data-lista="oficial"></button></div>
+    <label class="busca"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.500 4.500"/></svg><input id="busca" type="search" placeholder="Buscar estación o ciudad" aria-label="Buscar estación o ciudad" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+  </div>
+  <div id="filas"></div>
+</section>
+<div id="pista" role="tooltip" hidden></div>
 <section id="ficha" aria-label="Estación" hidden></section>
 <footer>
   <div id="leyenda" aria-label="Escala del índice"></div>

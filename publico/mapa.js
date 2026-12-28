@@ -13,11 +13,30 @@ const CLIMA = { temperatura: ['Temperatura', '°C'], humedad: ['Humedad', '%'], 
 const conDecimales = (k, v) => DECIMALES[k] ? v.toFixed(DECIMALES[k]) : miles(v), grados = p => p.clima?.temperatura != null ? `${Math.round(p.clima.temperatura)}°` : '–';
 const numero = p => p.n == null ? '+200' : p.n;
 
-const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, lista: 'smability', sel: null, serie: 'indice', sobre: null, hist: new Map() };
+const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, soloOn: false, cat: new Set(), lista: 'smability', busca: '', comp: null, sel: null, serie: 'indice', sobre: null, hist: new Map() };
 let mapa = null;
 
 // La misma barra de AireGPT.
-$('leyenda').innerHTML = `<h2>Índice de calidad del aire</h2><ul>${ESCALA.map(([c, n, r]) => `<li style="--c:${c}" title="${n}, ${r}">${n.replace('Extremadamente mala', 'Extrema')}</li>`).join('')}</ul><div class="cor"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>+</span></div><p>IAS en México, AQI en Guatemala</p>`;
+$('leyenda').innerHTML = `<h2>Índice de calidad del aire</h2><ul>${ESCALA.map(([c, n, r], i) => `<li style="--c:${c}"><button data-cat="${i + 1}" aria-pressed="false" title="Ver solo ${n}, ${r}">${n.replace('Extremadamente mala', 'Extrema')}</button></li>`).join('')}</ul><div class="cor"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>+</span></div><p id="pie"></p>`;
+// El AQI tiene una categoría más (Peligrosa): en la barra va junto con la más alta.
+const categoria = p => conIndice(p) ? Math.min(5, p.nivel) : 0;
+// Lo que dejan ver los filtros. El seleccionado siempre se ve.
+const pasa = p => (!est.soloOn || p.enLinea) && (!est.cat.size || est.cat.has(categoria(p)));
+const visible = p => p.lat != null && (est.sel === p.id || est.ver[p.red] && pasa(p));
+function pintaEscala() {
+  for (const b of $('leyenda').querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', est.cat.has(+b.dataset.cat));
+  $('leyenda').classList.toggle('filtra', est.cat.size > 0);
+  const n = [...est.puntos.values()].filter(p => p.lat != null && est.ver[p.red] && pasa(p)).length;
+  const t = est.cat.size ? `${n} ${n === 1 ? 'estación' : 'estaciones'} en ${ESCALA.filter((_, i) => est.cat.has(i + 1)).map(e => e[1].replace('Extremadamente mala', 'Extrema')).join(' y ')} <button data-todas>Ver todas</button>` : 'IAS en México, AQI en Guatemala';
+  if ($('pie').innerHTML !== t) $('pie').innerHTML = t;
+}
+$('leyenda').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.cat) { const c = +b.dataset.cat; est.cat.has(c) ? est.cat.delete(c) : est.cat.add(c) } else est.cat.clear();
+  if (est.cat.size === ESCALA.length) est.cat.clear();
+  filtra();
+};
+function filtra() { pintaMarcas(); pintaLista(); pintaEscala() }
 
 // Íconos de las fichas de AireGPT.
 const GAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="14" r="4.5"/><circle cx="17" cy="8" r="3"/><path d="M12 11.5l2.4-1.7"/></svg>', PARTICULAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="8" r="2"/><circle cx="16" cy="6" r="1.3"/><circle cx="15" cy="14" r="2.6"/><circle cx="7" cy="17" r="1.3"/></svg>';
@@ -53,7 +72,7 @@ function iniciaMapa() {
   mapa.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
   mapa.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
   mapa.addControl(new mapboxgl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'bottom-right');
-  mapa.on('zoomend', separa); mapa.on('resize', separa);
+  mapa.on('movestart', () => pista(null)); mapa.on('zoomend', separa); mapa.on('resize', separa);
   mapa.on('click', () => { cierraFicha(); abreLista(false) });
 }
 function avisa(t) { $('aviso').textContent = t || ''; $('aviso').hidden = !t }
@@ -66,7 +85,8 @@ function pintaMarcas() {
     let m = est.marcas.get(p.id);
     if (!m) {
       const b = document.createElement('button'); b.type = 'button';
-      b.onclick = e => { e.stopPropagation(); abreFicha(p.id) };
+      b.onclick = e => { e.stopPropagation(); pista(null); abreFicha(p.id) };
+      b.onpointerenter = e => { if (e.pointerType === 'mouse') pista(p.id) }; b.onpointerleave = () => pista(null);
       m = new mapboxgl.Marker({ element: b }).setLngLat([p.lon, p.lat]).addTo(mapa); est.marcas.set(p.id, m);
     }
     m.setLngLat([p.lon, p.lat]);
@@ -74,9 +94,9 @@ function pintaMarcas() {
     for (let n = 1; n < 7; n++) pon['n' + n] = i && p.nivel === n;
     // Mapbox pone sus propias clases en el elemento: solo se tocan las nuestras.
     for (const [c, v] of Object.entries(pon)) b.classList.toggle(c, !!v);
-    b.style.setProperty('--c', color(p.color)); b.hidden = !est.ver[p.red];
+    b.style.setProperty('--c', color(p.color)); b.hidden = !visible(p);
     b.innerHTML = i ? numero(p) : p.clima ? grados(p) : p.enLinea ? '–' : SIN;
-    b.title = p.nombre; b.setAttribute('aria-label', `${p.nombre}: ${i ? `${p.indice} ${numero(p)}, ${p.categoria}` : p.clima ? `clima, ${grados(p)}` : p.enLinea ? 'sin índice' : 'sin señal'}`);
+    b.setAttribute('aria-label', `${p.nombre}: ${i ? `${p.indice} ${numero(p)}, ${p.categoria}` : p.clima ? `clima, ${grados(p)}` : p.enLinea ? 'sin índice' : 'sin señal'}`);
   }
   separa();
 }
@@ -88,7 +108,7 @@ function separa() {
   if (!mapa) return;
   const z = mapa.getZoom();
   for (const p of est.puntos.values()) est.marcas.get(p.id)?.getElement().classList.toggle('pto', z < NUMERO && est.sel !== p.id);
-  const L = [...est.puntos.values()].filter(p => est.marcas.has(p.id) && est.ver[p.red]), puestos = [];
+  const L = [...est.puntos.values()].filter(p => est.marcas.has(p.id) && visible(p)), puestos = [];
   const lugar = p => { const q = mapa.project([p.lon, p.lat]); return { x: q.x, y: q.y, r: est.marcas.get(p.id).getElement().offsetWidth / 2 + (p.red === 'oficial' ? 0 : 2) } };
   const pon = (p, otros) => {
     const q = lugar(p), libre = (x, y) => otros.every(o => Math.hypot(o.x - x, o.y - y) >= o.r + q.r + 1);
@@ -102,25 +122,51 @@ function separa() {
   for (const p of propios.filter(p => !p.enLinea)) pon(p, [...puestos, ...oficiales]);
 }
 
+// Resumen al pasar el ratón. En pantallas táctiles no aparece: tocar abre la ficha.
+function pista(id) {
+  const p = id && est.puntos.get(id), e = $('pista'); if (!p) { e.hidden = true; return }
+  const i = conIndice(p), t = i ? [`<b class="pv" style="--c:${color(p.color)}"></b>${esc(p.indice)} ${numero(p)}, ${esc(p.categoria)}`, `${hora(p.hora - 3600)} a ${hora(p.hora)}`]
+    : p.clima ? [`${grados(p)}C, clima`, hace(ahora() - p.ultimo).replace('hace', 'Dato de hace')] : p.enLinea ? ['En línea', 'Sin horas completas'] : ['Sin señal', `Último dato ${hace(ahora() - p.ultimo)}`];
+  e.innerHTML = `<strong>${esc(p.nombre)}</strong><span>${t[0]}</span><small>${t[1]}</small>`; e.hidden = false;
+  const q = est.marcas.get(id).getElement().getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight, x = Math.max(8, Math.min(innerWidth - w - 8, q.x + q.width / 2 - w / 2)), arriba = q.y - h - 10;
+  e.style.transform = `translate(${Math.round(x)}px,${Math.round(arriba > 64 ? arriba : q.bottom + 10)}px)`;
+}
+
 /* ---------- lista de equipos ---------- */
+const RECIENTE = 86400; // un equipo que se apagó en las últimas 24 h va primero, como aviso
+const cayo = p => !p.enLinea && !p.falla && p.lat != null && ahora() - p.ultimo < RECIENTE;
+const plano = t => String(t || '').normalize('NFD').replace(/[\p{M}\s_-]+/gu, '').toLowerCase();
 function pintaLista() {
   // Sin coordenadas en la API no hay dónde dibujarlo: va en la nota, y pasa solo al mapa y a la lista en cuanto la API las traiga.
   const de = red => [...est.puntos.values()].filter(p => p.red === red), T = de('smability'), L = T.filter(p => p.lat != null), sin = T.filter(p => p.lat == null), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
-  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
+  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${cayo(p) ? `a las ${hora(p.ultimo)}, ` : ''}${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
   // Red oficial: primero la que marca el índice más alto; sin número es Extremadamente mala.
   const O = de('oficial'), oOn = O.filter(p => p.enLinea).sort((a, b) => (b.n ?? 999) - (a.n ?? 999) || a.nombre.localeCompare(b.nombre)), oOff = O.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
   // El resumen suma las dos redes; cada pestaña lleva su propia cuenta.
-  $('cuenta').innerHTML = L.length + O.length ? `<i class="pt on"></i>${on.length + oOn.length} en línea<i class="pt"></i>${off.length + oOff.length} sin señal` : 'Sin datos';
-  const g = (t, a) => a.length ? `<h2>${t} (${a.length})</h2>${a.map(it).join('')}` : '';
-  const act = document.activeElement?.closest?.('#lista button'), foco = act && (act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : `[data-lista=${act.dataset.lista}]`), of = est.lista === 'oficial';
-  const pest = (red, t, n) => `<button data-lista="${red}" aria-pressed="${est.lista === red}">${t}<small>${n}</small></button>`;
-  $('lista').innerHTML = `<div class="pest" role="group" aria-label="Red">${pest('smability', 'Smability', T.length)}${pest('oficial', 'Red oficial', O.length)}</div>` + (of ? g('En línea', oOn) + g('Sin señal', oOff) || '<p class="gris">No se pudo cargar la red oficial.</p>' : g('En línea', on) + g('Sin señal', off) + (sin.length ? `<div class="ubicar"><h2>Por ubicar (${sin.length})</h2><ul>${sin.map(p => `<li><i class="pt${p.enLinea ? ' on' : ''}"></i><b>${esc(p.nombre)}</b><span>${p.enLinea ? 'en línea' : p.falla ? 'no respondió' : `último dato ${hace(ahora() - p.ultimo)}`}</span></li>`).join('')}</ul><p>Aparecerán en el mapa en cuanto la API traiga sus coordenadas.</p></div>` : '') || '<p class="gris">No se pudo cargar la lista de equipos.</p>');
-  if (foco) $('lista').querySelector(foco)?.focus({ preventScroll: true });
+  const nuevos = [...off, ...oOff].filter(cayo).length;
+  $('cuenta').innerHTML = L.length + O.length ? `<i class="pt on"></i>${on.length + oOn.length} en línea<i class="pt${nuevos ? ' av' : ''}"></i>${off.length + oOff.length} sin señal` : 'Sin datos';
+  $('bred').title = nuevos ? `${nuevos} ${nuevos === 1 ? 'se apagó' : 'se apagaron'} en las últimas 24 h` : '';
+  for (const [red, t, n] of [['smability', 'Smability', T.length], ['oficial', 'Red oficial', O.length]]) { const b = $('lista').querySelector(`[data-lista=${red}]`); b.innerHTML = `${t}<small>${n}</small>`; b.setAttribute('aria-pressed', !est.busca && est.lista === red) }
+  const g = (t, a) => a.length ? `<h2>${t} (${a.length})</h2>${a.map(it).join('')}` : '', foco = document.activeElement?.closest?.('#filas .it')?.dataset.id;
+  const caidos = a => { const c = a.filter(cayo); return c.length ? `<div class="caidos"><h2>Se apagaron en las últimas 24 h (${c.length})</h2>${c.map(it).join('')}</div>` : '' };
+  const ubicar = a => a.length ? `<div class="ubicar"><h2>Por ubicar (${a.length})</h2><ul>${a.map(p => `<li><i class="pt${p.enLinea ? ' on' : ''}"></i><b>${esc(p.nombre)}</b><span>${p.enLinea ? 'en línea' : p.falla ? 'no respondió' : `último dato ${hace(ahora() - p.ultimo)}`}</span></li>`).join('')}</ul><p>Aparecerán en el mapa en cuanto la API traiga sus coordenadas.</p></div>` : '';
+  const red = (on, off, sin) => caidos(off) + g('En línea', on.filter(pasa)) + g('Sin señal', off.filter(p => pasa(p) && !cayo(p))) + (est.soloOn || est.cat.size ? '' : ubicar(sin));
+  let h;
+  if (est.busca) { // busca en las dos redes, sin importar los filtros
+    const q = plano(est.busca), a = [...on, ...oOn, ...off, ...oOff, ...sin].filter(p => [p.nombre, p.id, p.lugar].some(t => plano(t).includes(q)));
+    h = g('Resultados', a.filter(p => p.lat != null)) + ubicar(a.filter(p => p.lat == null)) || '<p class="gris">Ninguna estación coincide con la búsqueda.</p>';
+  } else {
+    const of = est.lista === 'oficial';
+    h = (of ? red(oOn, oOff, []) : red(on, off, sin)) || `<p class="gris">${(of ? O : T).length ? 'Ninguna estación con este filtro.' : of ? 'No se pudo cargar la red oficial.' : 'No se pudo cargar la lista de equipos.'}</p>`;
+  }
+  $('filas').innerHTML = h;
+  if (foco) $('filas').querySelector(`[data-id="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
 }
+$('busca').oninput = e => { est.busca = plano(e.target.value) && e.target.value; pintaLista(); $('lista').scrollTop = 0 };
 function abreLista(v) { $('lista').hidden = !v; $('bred').setAttribute('aria-expanded', v) }
 $('bred').onclick = () => { const v = $('lista').hidden; if (v) cierraFicha(); abreLista(v) };
 $('lista').onclick = e => {
-  const t = e.target.closest('[data-lista]'); if (t) { est.lista = t.dataset.lista; pintaLista(); $('lista').scrollTop = 0; return }
+  const t = e.target.closest('[data-lista]'); if (t) { est.lista = t.dataset.lista; est.busca = $('busca').value = ''; pintaLista(); $('lista').scrollTop = 0; return }
   const b = e.target.closest('.it'), p = b && est.puntos.get(b.dataset.id); if (!p || p.lat == null) return;
   if (!est.ver[p.red]) capa(p.red, true);
   mapa?.easeTo({ center: [p.lon, p.lat], zoom: Math.max(mapa.getZoom(), 13), offset: innerWidth < 821 ? [0, -innerHeight * .22] : [0, 0] }); marcaCiudad(null);
@@ -135,6 +181,20 @@ const uni = k => k === 'indice' ? '' : CLIMA[k]?.[1] || unidad(k);
 const cifra = (k, q) => k === 'indice' ? numero({ n: q[0] }) : conDecimales(k, q[0]);
 const dia = t => new Date(t * 1000).toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', weekday: 'short', day: 'numeric' });
 function serieActual() { const H = est.hist.get(est.sel), S = H && H.series; return S && { H, k: S[est.serie] ? est.serie : S.indice ? 'indice' : Object.keys(SERIES).find(x => S[x]), S } }
+// Comparación: la misma variable de otra estación en línea, hora por hora, sobre la misma gráfica.
+const km = (a, b) => { const R = Math.PI / 180, x = Math.sin((b.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lon - a.lon) * R / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)) };
+const comparables = p => p.lat == null ? [] : [...est.puntos.values()].filter(q => q.id !== p.id && q.enLinea && q.lat != null && (p.clima || q.clima || q.indice === p.indice)).map(q => ({ q, d: km(p, q) })).filter(x => x.d <= 100).sort((a, b) => a.d - b.d);
+function comparada(H, k, n) { // sus valores en las mismas horas que las barras
+  const C = est.comp && est.hist.get(est.comp), W = C?.series?.[k]; if (!W) return null;
+  const v = Array.from({ length: n }, (_, i) => W[W.length - 1 - (C.fin - (H.fin - (n - 1 - i) * 3600)) / 3600] || null);
+  return v.some(Boolean) ? v : null;
+}
+function selector(p) {
+  const L = comparables(p); if (!L.length) return '';
+  const g = (t, red) => { const a = L.filter(x => x.q.red === red); return a.length ? `<optgroup label="${t}">${a.map(({ q, d }) => `<option value="${esc(q.id)}"${q.id === est.comp ? ' selected' : ''}>${esc(q.nombre)}, a ${d < 10 ? d.toFixed(1) : Math.round(d)} km</option>`).join('')}</optgroup>` : '' };
+  const O = g('Red oficial', 'oficial'), S = g('Smability', 'smability');
+  return `<label class="cmp${est.comp ? ' on' : ''}">${ic('M4 17l5-6 4 3 7-8M4 21h16')}<select id="comp" aria-label="Comparar con otra estación"><option value="">${est.comp ? 'Quitar comparación' : 'Comparar con otra estación'}</option>${p.red === 'smability' ? O + S : S + O}</select></label>`;
+}
 function topeDe(v) { // siguiente número redondo para el eje
   const m = Math.max(...v, 1), e = 10 ** Math.floor(Math.log10(m)); return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(x => x * e).find(x => x >= m);
 }
@@ -142,6 +202,11 @@ function lectura() {
   const a = serieActual(); if (!a) return; const { H, k, S } = a, V = S[k], ult = V ? V.findLastIndex(Boolean) : -1; if (!V) return;
   const i = est.sobre != null && est.sobre < V.length ? est.sobre : ult, q = V[i], t = H.fin - (V.length - 1 - i) * 3600;
   if (V) $('lec').innerHTML = `<b>${q ? `${cifra(k, q)} <small>${uni(k) || esc(est.puntos.get(est.sel).indice)}</small>` : 'Sin dato'}</b><span>${dia(t - 3600)}, ${hora(t - 3600)} a ${hora(t)}</span>`;
+  const W = comparada(H, k, V.length), e = $('cmpl');
+  if (e && W) {
+    const p = est.puntos.get(est.sel), c = est.puntos.get(est.comp), w = W[i], j = V.map((a, x) => a && W[x] && a[0] != null && W[x][0] != null ? a[0] - W[x][0] : null).filter(x => x != null), m = j.reduce((a, b) => a + b, 0) / j.length, u = uni(k) || p.indice, du = uni(k) || 'puntos', f = conDecimales(k, Math.abs(m));
+    e.innerHTML = `<b><i></i>${esc(c?.nombre || est.comp)}: ${w ? `${cifra(k, w)} ${esc(u)}` : 'sin dato'}</b>${j.length ? `<span>En ${j.length} ${j.length === 1 ? 'hora' : 'horas'} en común, ${esc(p.nombre)} marca ${Number(f.replace(/,/g, '')) ? `en promedio ${f} ${esc(du)} ${m > 0 ? 'más' : 'menos'}` : 'lo mismo en promedio'}.</span>` : ''}`;
+  }
   [...$('ficha').querySelectorAll('.ba i')].forEach((e, j) => e.classList.toggle('sob', j === i));
 }
 function barras(p) {
@@ -150,12 +215,16 @@ function barras(p) {
   if (!a) return '<p class="esp">Cargando historial</p>';
   const { k, S } = a, V = S[k]; if (!V) return '<p class="esp">Sin horas completas en este periodo.</p>';
   // La presión cambia muy poco: su eje no empieza en 0.
-  const alto = q => q[0] ?? 250, vs = V.filter(Boolean).map(alto), piso = k === 'presion' ? Math.floor(Math.min(...vs) / 5) * 5 - 5 : 0, top = k === 'presion' ? Math.ceil(Math.max(...vs) / 5) * 5 + 5 : k === 'indice' ? Math.max(50, Math.ceil(Math.max(...vs) / 50) * 50) : topeDe(vs), t0 = H.fin - V.length * 3600;
+  const W = comparada(H, k, V.length), alto = q => q[0] ?? 250, vs = [...V, ...W || []].filter(Boolean).map(alto), piso = k === 'presion' ? Math.floor(Math.min(...vs) / 5) * 5 - 5 : 0, top = k === 'presion' ? Math.ceil(Math.max(...vs) / 5) * 5 + 5 : k === 'indice' ? Math.max(50, Math.ceil(Math.max(...vs) / 50) * 50) : topeDe(vs), t0 = H.fin - V.length * 3600;
   const v = (p.valores || []).find(q => q.k === k), nota = v ? v.ventana + ', por hora' : k === 'indice' ? 'Índice por hora' : 'Promedio por hora';
+  // Donde falta una hora la línea se corta; una hora aislada queda como un punto.
+  const y = q => (100 - Math.max(0, (alto(q) - piso) / (top - piso) * 100)).toFixed(1), linea = W && W.map((q, i) => q ? `${W[i - 1] ? 'L' : 'M'}${i + .5} ${y(q)}${!W[i - 1] && !W[i + 1] ? 'h.01' : ''}` : '').join('');
+  const C = est.comp && est.hist.get(est.comp), cn = est.comp && esc(est.puntos.get(est.comp)?.nombre || est.comp);
+  const cmpl = !est.comp ? '' : W ? '<p id="cmpl"></p>' : `<p class="vent">${!C ? `Cargando ${cn}` : C === 'error' ? `No se pudo cargar ${cn}. Se reintenta en un minuto.` : `${cn} no tiene ${k === 'indice' ? 'índice' : SERIES[k]} en estas horas.`}</p>`;
   return `<div class="chips" role="group" aria-label="Variable">${Object.keys(SERIES).filter(x => S[x]).map(x => `<button data-serie="${x}" aria-pressed="${x === k}">${SERIES[x] || esc(p.indice)}</button>`).join('')}</div>
   <div id="lec" aria-live="polite"></div>
-  <div class="gf"><div class="eje"><span>${miles(top)}</span><span>${(top + piso) / 2 >= 10 ? miles((top + piso) / 2) : (top + piso) / 2}</span><span>${piso}</span></div><div class="ba" role="img" aria-label="${SERIES[k] || esc(p.indice)}, ${V.length} horas, de ${Math.min(...vs)} a ${Math.max(...vs)}">${V.map(q => q ? `<i style="--h:${Math.max(0, (alto(q) - piso) / (top - piso) * 100).toFixed(1)};--c:${q[1] ? color(q[1]) : 'var(--acc)'}"></i>` : '<i class="no"></i>').join('')}</div></div>
-  <div class="ej">${[0, 1 / 3, 2 / 3].map(f => { const t = t0 + V.length * f * 3600; return `<span>${dia(t)}<br>${hora(t)}</span>` }).join('')}<span>${dia(H.fin)}<br>${hora(H.fin)}</span></div><p class="vent">${esc(nota)}</p>`;
+  <div class="gf"><div class="eje"><span>${miles(top)}</span><span>${(top + piso) / 2 >= 10 ? miles((top + piso) / 2) : (top + piso) / 2}</span><span>${piso}</span></div><div class="ba" role="img" aria-label="${SERIES[k] || esc(p.indice)}, ${V.length} horas, de ${Math.min(...vs)} a ${Math.max(...vs)}">${linea ? `<svg viewBox="0 0 ${V.length} 100" preserveAspectRatio="none" aria-hidden="true"><path class="bo" d="${linea}"/><path d="${linea}"/></svg>` : ''}${V.map(q => q ? `<i style="--h:${Math.max(0, (alto(q) - piso) / (top - piso) * 100).toFixed(1)};--c:${q[1] ? color(q[1]) : 'var(--acc)'}"></i>` : '<i class="no"></i>').join('')}</div></div>
+  <div class="ej">${[0, 1 / 3, 2 / 3].map(f => { const t = t0 + V.length * f * 3600; return `<span>${dia(t)}<br>${hora(t)}</span>` }).join('')}<span>${dia(H.fin)}<br>${hora(H.fin)}</span></div>${cmpl}<p class="vent">${esc(nota)}</p>${selector(p)}`;
 }
 function pintaFicha() {
   const p = est.puntos.get(est.sel); if (!p) return cierraFicha();
@@ -174,15 +243,22 @@ function pintaFicha() {
   $('ficha').scrollTop = arriba; const c = $('ficha').querySelector('.chips'); if (c) c.scrollLeft = corre;
   lectura(); if (foco) $('ficha').querySelector(foco)?.focus({ preventScroll: true });
 }
+// Con el menú de comparar abierto no se redibuja: en el iPhone se cerraría.
+const repinta = () => { if (est.sel && document.activeElement?.id !== 'comp') pintaFicha() };
+$('ficha').addEventListener('change', e => {
+  if (e.target.id !== 'comp') return;
+  est.comp = e.target.value || null; e.target.blur(); pintaFicha();
+  const c = est.puntos.get(est.comp); if (c) pideHistorial(c);
+});
 async function pideHistorial(p) {
   const v = est.hist.get(p.id); if (v && v !== 'error' && v.fin >= (p.hora || Math.floor(ahora() / 3600) * 3600)) return;
   let r; try { const q = await fetch(`/api/historial/${encodeURIComponent(p.id)}`); if (!q.ok) throw 0; r = await q.json() } catch { r = v || 'error' }
-  est.hist.set(p.id, r); if (est.sel === p.id) pintaFicha();
+  est.hist.set(p.id, r); if (est.sel === p.id || est.comp === p.id) repinta();
 }
 function abreFicha(id) {
   const p = est.puntos.get(id); if (!p) return;
   if (innerWidth < 821) abreLista(false);
-  est.sel = id; est.sobre = null; $('ficha').hidden = false; $('ficha').scrollTop = 0; pintaFicha(); pintaMarcas();
+  if (est.sel !== id) est.comp = null; est.sel = id; est.sobre = null; $('ficha').hidden = false; $('ficha').scrollTop = 0; pintaFicha(); pintaMarcas();
   // En celular la ficha sube desde abajo: si tapa el punto, el mapa se recorre.
   if (mapa && p.lat != null && innerWidth < 821 && !mapa.isMoving()) { const y = mapa.project([p.lon, p.lat]).y; if (y > innerHeight * .38 || y < 200) mapa.easeTo({ center: [p.lon, p.lat], offset: [0, -innerHeight * .22] }) }
   if (p.enLinea) pideHistorial(p);
@@ -195,7 +271,7 @@ async function comparte(p) {
   let t = 'Enlace copiado'; try { await navigator.clipboard.writeText(`${text}\n${url}`) } catch { t = url }
   avisa(t); setTimeout(() => { if ($('aviso').textContent === t) avisa('') }, 4000);
 }
-function cierraFicha() { if (!est.sel) return; est.sel = null; $('ficha').hidden = true; pintaMarcas(); history.replaceState(null, '', location.pathname) }
+function cierraFicha() { if (!est.sel) return; est.sel = est.comp = null; $('ficha').hidden = true; pintaMarcas(); history.replaceState(null, '', location.pathname) }
 $('ficha').onclick = e => {
   if (e.target.closest('.co')) return comparte(est.puntos.get(est.sel));
   if (e.target.closest('.ce')) return cierraFicha();
@@ -207,7 +283,7 @@ $('ficha').onclick = e => {
   if (b.closest('dl')) $('ficha').querySelector('.gr').scrollIntoView({ block: 'end', behavior: 'smooth' });
 };
 // Recorrer la gráfica con el dedo o el ratón. Al soltar el ratón fuera vuelve a la última hora.
-const recorre = e => { const g = e.target.closest('.ba'), c = g.getBoundingClientRect(), n = g.children.length; est.sobre = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - c.left) / c.width * n))); lectura() };
+const recorre = e => { const g = e.target.closest('.ba'), c = g.getBoundingClientRect(), n = g.querySelectorAll('i').length; est.sobre = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - c.left) / c.width * n))); lectura() };
 $('ficha').addEventListener('pointerdown', e => { if (e.target.closest('.ba')) recorre(e) });
 $('ficha').addEventListener('pointermove', e => { if (e.target.closest?.('.ba')) recorre(e) });
 $('ficha').addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && e.target.closest('.ba') && !e.relatedTarget?.closest?.('.ba')) { est.sobre = null; lectura() } });
@@ -216,8 +292,8 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { cierraFicha(); abre
 /* ---------- controles ---------- */
 function marcaCiudad(b) { for (const x of $('ciudades').children) x.classList.toggle('on', x === b) }
 $('ciudades').onclick = e => { const b = e.target.closest('button'); if (!b) return; const [lon, lat, z] = b.dataset.c.split(',').map(Number); cierraFicha(); marcaCiudad(b); mapa?.flyTo({ center: [lon, lat], zoom: innerWidth < 821 ? z - .7 : z, duration: 1200 }) };
-function capa(red, v) { est.ver[red] = v; document.querySelector(`[data-red="${red}"]`).setAttribute('aria-pressed', v); if (!v && est.puntos.get(est.sel)?.red === red) cierraFicha(); pintaMarcas() }
-$('capas').onclick = e => { const b = e.target.closest('button'); if (b) capa(b.dataset.red, !est.ver[b.dataset.red]) };
+function capa(red, v) { est.ver[red] = v; pintaEscala(); document.querySelector(`[data-red="${red}"]`).setAttribute('aria-pressed', v); if (!v && est.puntos.get(est.sel)?.red === red) cierraFicha(); pintaMarcas() }
+$('capas').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.red) return capa(b.dataset.red, !est.ver[b.dataset.red]); est.soloOn = !est.soloOn; b.setAttribute('aria-pressed', est.soloOn); filtra() };
 
 /* ---------- datos ---------- */
 let ultima = 0, pidiendo = false;
@@ -233,8 +309,9 @@ async function carga() {
     }
     ultima = Date.now(); if (mapa) avisa(!d.smability ? 'Los equipos Smability no respondieron. Se reintenta en un minuto.' : !d.oficial ? 'La red oficial no respondió. Se reintenta en un minuto.' : '');
   } catch { avisa(est.puntos.size ? 'No se pudo actualizar. Se reintenta en un minuto.' : 'No se pudieron cargar los datos. Se reintenta en un minuto.') }
-  pidiendo = false; pintaMarcas(); pintaLista();
-  if (est.sel) { pintaFicha(); const p = est.puntos.get(est.sel); if (p?.enLinea) pideHistorial(p) }
+  pidiendo = false; pista(null); filtra();
+  if (est.comp && !est.puntos.get(est.comp)?.enLinea) est.comp = null;
+  repinta(); for (const id of [est.sel, est.comp]) { const p = est.puntos.get(id); if (p?.enLinea) pideHistorial(p) }
 }
 setInterval(() => { if (!document.hidden) carga() }, REFRESCO);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - ultima > REFRESCO) carga() });
