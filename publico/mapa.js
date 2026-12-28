@@ -107,7 +107,8 @@ function pintaClima() {
   e.innerHTML = `<h2>${D.tit}</h2><div class="esc" style="background:linear-gradient(90deg,${D.c})"></div><div class="cor">${D.m.map(m => `<span>${m}</span>`).join('')}</div><p>${n ? `${n} ${n === 1 ? 'estación' : 'estaciones'}${dif ? ' · <i class="avi"></i>Difiere de la red oficial cercana' : ''}` : 'Sin lecturas por ahora'}</p>`;
 }
 // Capa de viento: la miden las estaciones oficiales. Su código se baja la primera vez que se enciende.
-let vientoOn = false, capaViento = null;
+// «Animado» estima el viento entre estaciones; «Flechas» muestra solo el de cada una.
+let vientoOn = false, capaViento = null, flechas = null, vista = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'flechas' : 'animado';
 const conViento = () => { const L = [...est.puntos.values()].filter(p => p.red === 'oficial' && p.viento && p.lat != null), h = Math.max(...L.map(p => p.viento.hora)); return L.filter(p => p.viento.hora === h && ahora() - h < 3 * 3600) };
 function ponViento(v) {
   vientoOn = v; document.querySelector('[data-viento]')?.setAttribute('aria-pressed', v);
@@ -116,10 +117,13 @@ function ponViento(v) {
 }
 function pintaViento() {
   const L = vientoOn && window.CAPAVIENTO ? conViento() : [], e = $('leyviento'); document.body.classList.toggle('viento', vientoOn && !!window.CAPAVIENTO); e.hidden = !vientoOn || !window.CAPAVIENTO;
-  if (!L.length) { capaViento?.quitar(); if (!e.hidden) e.textContent = 'Sin lecturas de viento por ahora'; return }
-  capaViento ??= new CAPAVIENTO.Capa(mapa); capaViento.mostrar(L.map(p => ({ lat: p.lat, lon: p.lon, ...p.viento })));
-  const h = L[0].viento.hora; e.innerHTML = `<ul><li>Viento</li>${CAPAVIENTO.RANGOS.map(([t, c]) => `<li><i style="--c:${c}"></i>${t}</li>`).join('')}<li>m/s</li></ul><small>${hora(h - 3600)} a ${hora(h)}, ${L.length} estaciones del Valle de México</small>`;
+  if (!L.length) { capaViento?.quitar(); flechas?.quitar(); if (!e.hidden) { e.dataset.t = ''; e.textContent = 'Sin lecturas de viento por ahora' } return }
+  capaViento ??= new CAPAVIENTO.Capa(mapa); flechas ??= new CAPAVIENTO.Flechas(mapa);
+  const [pon, saca] = vista === 'flechas' ? [flechas, capaViento] : [capaViento, flechas]; saca.quitar(); pon.mostrar(L.map(p => ({ lat: p.lat, lon: p.lon, ...p.viento })));
+  const h = L[0].viento.hora, t = `<div class="vis"><small>${hora(h - 3600)} a ${hora(h)}<br>${L.length} estaciones</small><span role="group" aria-label="Forma de ver el viento">${[['animado', 'Animado'], ['flechas', 'Flechas']].map(([k, n]) => `<button type="button" data-vista="${k}" aria-pressed="${k === vista}">${n}</button>`).join('')}</span></div><ul><li>Viento</li>${CAPAVIENTO.RANGOS.map(([t, c]) => `<li><i style="--c:${c}"></i>${t}</li>`).join('')}<li>m/s</li></ul>`;
+  if (e.dataset.t !== t) { const f = document.activeElement?.dataset?.vista; e.innerHTML = e.dataset.t = t; if (f) e.querySelector(`[data-vista=${f}]`).focus() }
 }
+$('leyviento').onclick = e => { const b = e.target.closest('[data-vista]'); if (b && b.dataset.vista !== vista) { vista = b.dataset.vista; pintaViento() } };
 // Relieve: sombras de las montañas, con la elevación de Mapbox. Va debajo de las calles y se vuelve a poner al cambiar de fondo.
 let relieveOn = false;
 const RELIEVE = { type: 'raster-dem', url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14 };
@@ -194,6 +198,7 @@ const NUMERO = 11;
 function separa() {
   if (!mapa) return;
   const z = mapa.getZoom();
+  document.body.classList.toggle('lejos', z < 9.6 && dato !== 'indice'); // de lejos, los números del viento taparían los del clima
   for (const p of est.puntos.values()) est.marcas.get(p.id)?.getElement().classList.toggle('pto', z < NUMERO && est.sel !== p.id && valorDe(p) == null);
   const L = [...est.puntos.values()].filter(p => est.marcas.has(p.id) && visible(p)), puestos = [];
   const lugar = p => { const q = mapa.project([p.lon, p.lat]); return { x: q.x, y: q.y, r: est.marcas.get(p.id).getElement().offsetWidth / 2 + (p.red === 'oficial' ? 0 : 2) } };
