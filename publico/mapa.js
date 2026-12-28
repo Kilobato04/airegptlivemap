@@ -110,6 +110,10 @@ function pintaClima() {
 // «Animado» estima el viento entre estaciones; «Flechas» muestra solo el de cada una.
 let vientoOn = false, capaViento = null, flechas = null, vista = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'flechas' : 'animado';
 const conViento = () => { const L = [...est.puntos.values()].filter(p => p.red === 'oficial' && p.viento && p.lat != null), h = Math.max(...L.map(p => p.viento.hora)); return L.filter(p => p.viento.hora === h && ahora() - h < 3 * 3600) };
+// WS_900 mide el viento entre edificios: va en las flechas, donde nada se estima, pero no en el campo animado.
+const vientoPropio = () => [...est.puntos.values()].filter(p => p.vientoReciente && p.enLinea && p.lat != null);
+// Cada flecha sigue a su marcador, que puede estar recorrido, y se oculta con él.
+function acomodaFlechas() { for (const m of flechas?.marcas || []) { const p = est.puntos.get(m.estacion), k = est.marcas.get(m.estacion); if (k) m.setOffset(k.getOffset()); m.getElement().hidden = !p || !visible(p) } }
 function ponViento(v) {
   vientoOn = v; document.querySelector('[data-viento]')?.setAttribute('aria-pressed', v);
   if (v && !window.CAPAVIENTO) { const s = document.createElement('script'); s.src = 'viento.js'; s.onload = pintaViento; s.onerror = () => { s.remove(); ponViento(false); avisa('No se pudo cargar la capa de viento.'); setTimeout(() => avisa(''), 4000) }; document.head.append(s) }
@@ -119,8 +123,10 @@ function pintaViento() {
   const L = vientoOn && window.CAPAVIENTO ? conViento() : [], e = $('leyviento'); document.body.classList.toggle('viento', vientoOn && !!window.CAPAVIENTO); e.hidden = !vientoOn || !window.CAPAVIENTO;
   if (!L.length) { capaViento?.quitar(); flechas?.quitar(); if (!e.hidden) { e.dataset.t = ''; e.textContent = 'Sin lecturas de viento por ahora' } return }
   capaViento ??= new CAPAVIENTO.Capa(mapa); flechas ??= new CAPAVIENTO.Flechas(mapa);
-  const [pon, saca] = vista === 'flechas' ? [flechas, capaViento] : [capaViento, flechas]; saca.quitar(); pon.mostrar(L.map(p => ({ lat: p.lat, lon: p.lon, ...p.viento })));
-  const h = L[0].viento.hora, t = `<div class="vis"><small>${hora(h - 3600)} a ${hora(h)}<br>${L.length} estaciones</small><span role="group" aria-label="Forma de ver el viento">${[['animado', 'Animado'], ['flechas', 'Flechas']].map(([k, n]) => `<button type="button" data-vista="${k}" aria-pressed="${k === vista}">${n}</button>`).join('')}</span></div><ul><li>Viento</li>${CAPAVIENTO.RANGOS.map(([t, c]) => `<li><i style="--c:${c}"></i>${t}</li>`).join('')}<li>m/s</li></ul>`;
+  const [pon, saca] = vista === 'flechas' ? [flechas, capaViento] : [capaViento, flechas]; saca.quitar();
+  const propias = vista === 'flechas' ? vientoPropio() : [];
+  pon.mostrar([...L.map(p => ({ id: p.id, lat: p.lat, lon: p.lon, ...p.viento })), ...propias.map(p => ({ id: p.id, lat: p.lat, lon: p.lon, v: p.vientoReciente.v, d: p.vientoReciente.d, sinOrientar: p.sinOrientar }))]); acomodaFlechas();
+  const h = L[0].viento.hora, t = `<div class="vis"><small>${hora(h - 3600)} a ${hora(h)}<br>${L.length} ${propias.length ? `oficiales y ${propias.map(p => esc(p.nombre)).join(', ')}` : 'estaciones'}</small><span role="group" aria-label="Forma de ver el viento">${[['animado', 'Animado'], ['flechas', 'Flechas']].map(([k, n]) => `<button type="button" data-vista="${k}" aria-pressed="${k === vista}">${n}</button>`).join('')}</span></div><ul><li>Viento</li>${CAPAVIENTO.RANGOS.map(([t, c]) => `<li><i style="--c:${c}"></i>${t}</li>`).join('')}<li>m/s</li></ul>`;
   if (e.dataset.t !== t) { const f = document.activeElement?.dataset?.vista; e.innerHTML = e.dataset.t = t; if (f) e.querySelector(`[data-vista=${f}]`).focus() }
 }
 $('leyviento').onclick = e => { const b = e.target.closest('[data-vista]'); if (b && b.dataset.vista !== vista) { vista = b.dataset.vista; pintaViento() } };
@@ -213,6 +219,7 @@ function separa() {
   // Con temperatura o humedad todos llevan número: los propios tampoco tapan a los oficiales que traen dato.
   for (const p of propios.filter(p => p.enLinea)) pon(p, [...puestos, ...conDato]);
   for (const p of propios.filter(p => !p.enLinea)) pon(p, [...puestos, ...oficiales]);
+  acomodaFlechas();
 }
 
 // Resumen al pasar el ratón. En pantallas táctiles no aparece: tocar abre la ficha.
@@ -281,7 +288,7 @@ function rosa(p) {
   s += `<circle cx="150" cy="150" r="25" class="cen"/><text class="v" x="150" y="${!w || w.calma ? 155 : 151}">${!w ? '–' : w.calma ? 'Calma' : u(w.v)}</text>${w && !w.calma ? '<text class="ms" x="150" y="164">m/s</text>' : ''}`;
   const dom = r.medibles ? `Vino más seguido del ${RUMBO[i0]} (${pc(mx)} % del viento medible)` : 'No hubo viento medible';
   return `<div class="rosa"><h4>Rosa de los vientos, últimas ${r.horas} horas</h4><svg viewBox="0 0 300 300" role="img" aria-label="${dom}">${s}</svg><ul>${VIENTOS.map(([t, c]) => `<li><i style="--c:${c}"></i>${t}</li>`).join('')}<li>m/s</li></ul>
-  <p>${dom}. En calma, menos de 0.5 m/s, el ${100 - Math.round(r.medibles / r.lecturas * 100)} % del tiempo. Promedio ${u(r.media)} m/s, máxima ${u(r.maxima)} m/s.</p><p class="vent">Cada pétalo apunta hacia el lado de donde viene el viento.${w ? ' Al centro, la velocidad promedio de los últimos 30 minutos.' : ''}${w?.d != null ? ' La flecha indica hacia dónde sopló en ese lapso.' : w?.variable ? ' En ese lapso la dirección cambió mucho.' : ''}</p></div>`;
+  ${p.sinOrientar ? '<p class="nota">Sin orientar: el equipo aún no se alinea con el norte, así que estos rumbos son provisionales. La velocidad sí es la medida.</p>' : ''}<p>${dom}. En calma, menos de 0.5 m/s, el ${100 - Math.round(r.medibles / r.lecturas * 100)} % del tiempo. Promedio ${u(r.media)} m/s, máxima ${u(r.maxima)} m/s.</p><p class="vent">Cada pétalo apunta hacia el lado de donde viene el viento.${w ? ' Al centro, la velocidad promedio de los últimos 30 minutos.' : ''}${w?.d != null ? ' La flecha indica hacia dónde sopló en ese lapso.' : w?.variable ? ' En ese lapso la dirección cambió mucho.' : ''}</p></div>`;
 }
 
 /* ---------- ficha ---------- */

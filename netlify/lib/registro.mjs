@@ -20,6 +20,9 @@ export const ZONAS = [
 export const INDICE_PROPIO = { SMAA_017: 'epa' };
 export const indiceDe = (id, zona) => INDICE_PROPIO[id] || zona?.indice || 'mx';
 
+// Estaciones de clima que aún no se orientan al norte: su dirección del viento lleva el aviso «Sin orientar». Al orientar una, se quita de aquí.
+export const SIN_ORIENTAR = ['WS_900'];
+
 const RAD = Math.PI / 180;
 export function km(a, b, c, d) {
   const x = Math.sin((c - a) * RAD / 2) ** 2 + Math.cos(a * RAD) * Math.cos(c * RAD) * Math.sin((d - b) * RAD / 2) ** 2;

@@ -95,6 +95,13 @@ test('rosa de los vientos: corrige con brújula y declinación, y la calma no cu
   assert.ok(Math.abs(r.reciente.d - 48.6) < 1); assert.equal(rosa([f(1, 1, 1)], t, undefined), null);
 });
 
+test('viento de CHAAK en el mapa: con rumbo si es claro, sin rumbo en calma', async () => {
+  const { conViento } = await import('../netlify/lib/chaak.mjs'), t = 1798498800, o = { lat: 19.41, lon: -99.17 };
+  const L = v => [1, 2, 3, 4].map(i => ({ timestamp: t - i * 60, wind_speed: v, wind_direction: 100, compass: 305 }));
+  assert.ok(Math.abs(conViento(o, L(1.5), t).vientoReciente.d - 48.9) < .1); assert.equal(conViento(o, L(.2), t).vientoReciente.d, undefined); assert.equal(conViento(o, [], t), o);
+  const { chaak } = await import('../netlify/lib/chaak.mjs'); assert.equal(chaak('WS_900', { timestamp: t }, t).sinOrientar, true); assert.equal(chaak('WS_901', { timestamp: t }, t).sinOrientar, undefined);
+});
+
 test('viento: el campo da lo medido en la estación, va hacia el lado contrario de donde viene y no inventa lejos', async () => {
   globalThis.window = {}; await import('../publico/viento.js'); const f = window.CAPAVIENTO.campo([{ lat: 19.4, lon: -99.1, v: 2, d: 90 }, { lat: 19.6, lon: -99.1, v: 3, d: 0 }]);
   const w = f(19.4, -99.1); assert.ok(w.u < -1.9 && Math.abs(w.v) < .2); assert.equal(f(14.6, -90.5), null);

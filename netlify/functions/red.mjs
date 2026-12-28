@@ -23,7 +23,11 @@ async function estacionesClima(ahora) {
   let fallas = 0;
   const lista = await Promise.all(L.map(async x => {
     if (ahora - x.timestamp >= PERDIDO) return clima.chaak(x.deviceID, x, ahora);
-    try { return clima.chaak(x.deviceID, (await chaak({ action: 'latest', deviceID: x.deviceID })).data, ahora) }
+    try {
+      // El viento reciente es un adorno: si su consulta falla, la estación sale igual.
+      const [q, h] = await Promise.all([chaak({ action: 'latest', deviceID: x.deviceID }), chaak({ action: 'history', deviceID: x.deviceID, hours: 1, limit: 100 }).catch(() => ({}))]);
+      return clima.conViento(clima.chaak(x.deviceID, q.data, ahora), h.data || [], ahora);
+    }
     catch (e) { fallas++; console.error(x.deviceID, e.message); return { ...clima.chaak(x.deviceID, x, ahora), clima: undefined, falla: true } }
   }));
   return { fallas, lista };

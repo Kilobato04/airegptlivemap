@@ -1,5 +1,5 @@
 // CHAAK, la estación meteorológica: clima sin índice, y la rosa de los vientos con la misma corrección que el visor.
-import { zonaDe } from './registro.mjs';
+import { SIN_ORIENTAR, zonaDe } from './registro.mjs';
 import { PERDIDO, HORAS } from './equipos.mjs';
 import { armar } from './series.mjs';
 
@@ -9,7 +9,7 @@ const num = v => v == null || v === '' || !Number.isFinite(Number(v)) ? null : N
 export function chaak(id, q, ahora) {
   const g = String(q?.fixed_gps || '').split(',').map(Number), hay = g.length === 2 && g.every(Number.isFinite) && (g[0] || g[1]), z = hay && zonaDe(...g);
   const o = { id, nombre: id, red: 'smability', tipo: 'clima', lugar: z ? z.nombre : '', lat: hay ? g[0] : null, lon: hay ? g[1] : null, bateria: num(q?.battery), ultimo: Number(q?.timestamp) || 0 };
-  o.enLinea = ahora - o.ultimo < PERDIDO;
+  o.enLinea = ahora - o.ultimo < PERDIDO; if (SIN_ORIENTAR.includes(id)) o.sinOrientar = true;
   if (o.enLinea) o.clima = Object.fromEntries(Object.entries(CAMPOS).map(([k, c]) => [k, num(q[c])]).filter(([, v]) => v != null));
   return o;
 }
@@ -36,6 +36,12 @@ export function rosa(filas, ahora, declinacion) {
     }
   }
   return o;
+}
+
+// Viento de los últimos 30 minutos para la flecha del mapa: el mismo que va al centro de la rosa. Sin rumbo si hubo calma o cambió mucho.
+export function conViento(o, filas, ahora) {
+  const r = o.lat != null && rosa(filas, ahora, zonaDe(o.lat, o.lon)?.declinacion)?.reciente;
+  return r ? { ...o, vientoReciente: r } : o;
 }
 
 // El servicio da lecturas de un minuto, de 1,000 en 1,000: `pide(antes)` trae una página y aquí se promedian por hora.
