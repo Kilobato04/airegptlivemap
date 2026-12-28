@@ -120,11 +120,23 @@ function pintaViento() {
   capaViento ??= new CAPAVIENTO.Capa(mapa); capaViento.mostrar(L.map(p => ({ lat: p.lat, lon: p.lon, ...p.viento })));
   const h = L[0].viento.hora; e.innerHTML = `<ul><li>Viento</li>${CAPAVIENTO.RANGOS.map(([t, c]) => `<li><i style="--c:${c}"></i>${t}</li>`).join('')}<li>m/s</li></ul><small>${hora(h - 3600)} a ${hora(h)}, ${L.length} estaciones del Valle de México</small>`;
 }
+// Relieve: sombras de las montañas, con la elevación de Mapbox. Va debajo de las calles y se vuelve a poner al cambiar de fondo.
+let relieveOn = false;
+const RELIEVE = { type: 'raster-dem', url: 'mapbox://mapbox.mapbox-terrain-dem-v1', tileSize: 512, maxzoom: 14 };
+function ponRelieve(v) { relieveOn = v; document.querySelector('[data-relieve]')?.setAttribute('aria-pressed', v); pintaRelieve() }
+function pintaRelieve() {
+  if (!mapa || !abierto) return; // si el fondo aún carga, lo pone style.load
+  if (!relieveOn) { if (mapa.getLayer('relieve')) mapa.setLayoutProperty('relieve', 'visibility', 'none'); return }
+  if (mapa.getLayer('relieve')) return mapa.setLayoutProperty('relieve', 'visibility', 'visible');
+  if (!mapa.getSource('elevacion')) mapa.addSource('elevacion', RELIEVE);
+  const E = mapa.getStyle(), L = E.layers || [], calle = L.find(l => l.type === 'line' && /road|street|tunnel|bridge|highway|transport|calle|via/i.test(`${l.id} ${l['source-layer'] || ''}`)) || L.find(l => l.type === 'symbol');
+  mapa.addLayer({ id: 'relieve', type: 'hillshade', source: 'elevacion', ...(E.imports?.length && !calle && { slot: 'bottom' }), paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 9, .55, 14, .3], 'hillshade-shadow-color': '#5b5348', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#7a6f60' } }, calle?.id);
+}
 const selectorFondo = {
   onAdd() {
     const d = document.createElement('div'); d.className = 'mapboxgl-ctrl mapboxgl-ctrl-group fon';
-    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><div><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div></div><div class="es"><small>Estaciones</small><div role="radiogroup" aria-label="Dato de las estaciones">${Object.entries(DATOS).map(([k, d]) => `<button type="button" role="radio" data-dato="${k}" aria-checked="${k === dato}"><i></i>${d.t}</button>`).join('')}</div></div><div><small>Animación</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button></div></div>`;
-    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.dato) { ponDato(b.dataset.dato); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
+    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><div><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div></div><div class="es"><small>Estaciones</small><div role="radiogroup" aria-label="Dato de las estaciones">${Object.entries(DATOS).map(([k, d]) => `<button type="button" role="radio" data-dato="${k}" aria-checked="${k === dato}"><i></i>${d.t}</button>`).join('')}</div></div><div><small>Capas</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button><button type="button" data-relieve aria-pressed="false"><i></i>Relieve</button></div></div>`;
+    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('relieve' in b.dataset) { ponRelieve(!relieveOn); abreFondos(false) } else if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.dato) { ponDato(b.dataset.dato); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
     return this.d = d;
   }, onRemove() { this.d.remove() }
 };
@@ -136,7 +148,7 @@ function iniciaMapa() {
   try { mapa = new mapboxgl.Map({ container: 'mapa', style: FONDOS[fondo][1], center: [lon, lat], zoom: innerWidth < 821 ? zoom - .7 : zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false }) }
   catch (e) { return avisa('Este navegador no puede mostrar el mapa. La lista de equipos sí funciona.') }
   // Si el token no puede leer el estilo propio, entra el oscuro de Mapbox en vez de quedar vacío.
-  mapa.on('style.load', () => { abierto = true });
+  mapa.on('style.load', () => { abierto = true; if (relieveOn) pintaRelieve() });
   mapa.on('data', e => { if (e.sourceId === 'ofm' && e.tile?.state === 'loaded') conMosaicos = true });
   mapa.on('error', e => {
     if (fondo === 'sencillo') { if (!conMosaicos && (e.sourceId === 'ofm' || !abierto)) { ponFondo('detallado', false); avisa('El fondo sencillo no respondió. Se puso el detallado.'); setTimeout(() => avisa(''), 5000) } }
