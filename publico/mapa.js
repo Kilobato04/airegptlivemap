@@ -73,10 +73,24 @@ function abreFondos(v) { const m = $('fondos'); if (!m) return; m.hidden = !v; $
 // Lo que muestran los marcadores: el índice o el clima medido en cada punto. Mismos colores que map.airegpt.ai (getTempColor y getHumidityColor).
 const DATOS = {
   indice: { t: 'Índice del aire' },
-  temperatura: { t: 'Temperatura', u: '°', tit: 'Temperatura, °C', m: [5, 10, 15, 20, 25, 30, 35], c: ['#1e3a8a', '#3b82f6', '#2dd4bf', '#facc15', '#f97316', '#ef4444', '#7f1d1d'], nota: 'Los SMAA suelen marcar más' },
-  humedad: { t: 'Humedad', u: '%', tit: 'Humedad relativa, %', m: [20, 40, 60, 80, 100], c: ['#fef08a', '#bae6fd', '#38bdf8', '#2563eb', '#1e3a8a'], nota: 'Los SMAA suelen marcar menos' }
+  temperatura: { t: 'Temperatura', u: '°', tit: 'Temperatura, °C', m: [5, 10, 15, 20, 25, 30, 35], c: ['#1e3a8a', '#3b82f6', '#2dd4bf', '#facc15', '#f97316', '#ef4444', '#7f1d1d'], nota: 2 },
+  humedad: { t: 'Humedad', u: '%', tit: 'Humedad relativa, %', m: [20, 40, 60, 80, 100], c: ['#fef08a', '#bae6fd', '#38bdf8', '#2563eb', '#1e3a8a'], nota: 10 }
 };
 let dato = 'indice';
+// Diferencia de un equipo Smability con las estaciones oficiales más cercanas (hasta 3, a menos de 20 km) en la misma hora. Solo
+// si pasa de `nota`: 2 °C o 10 puntos de humedad.
+function difiere(p, k) {
+  if (p.red !== 'smability' || !p.enLinea || !p.hora || p[k] == null || p.lat == null) return null;
+  const L = [...est.puntos.values()].filter(q => q.red === 'oficial' && q.enLinea && q.hora === p.hora && q[k] != null).map(q => ({ v: Number(q[k]), d: km(p, q) })).filter(q => q.d < 20).sort((a, b) => a.d - b.d).slice(0, 3);
+  if (!L.length) return null;
+  const ref = L.reduce((a, q) => a + q.v, 0) / L.length, d = Number(p[k]) - ref; return Math.abs(d) >= DATOS[k].nota ? { d, ref, n: L.length } : null;
+}
+const textoDif = (k, x) => `${k === 'temperatura' ? `${Math.abs(x.d).toFixed(1)} °C` : `${Math.round(Math.abs(x.d))} puntos`} ${x.d > 0 ? 'más' : 'menos'}`;
+function notaDif(p) {
+  const T = ['temperatura', 'humedad'].map(k => [k, difiere(p, k)]).filter(([, x]) => x); if (!T.length) return '';
+  const n = Math.max(...T.map(([, x]) => x.n));
+  return `<p class="nota">Marca ${T.map(([k, x]) => `${textoDif(k, x)} de ${k}`).join(' y ')} que ${n === 1 ? 'la estación oficial más cercana' : `el promedio de las ${n} estaciones oficiales más cercanas`} en la misma hora. Puede no ser la del aire exterior.</p>`;
+}
 const valorDe = p => { const v = p.enLinea && dato !== 'indice' ? p.clima ? p.clima[dato] : p[dato] : null; return v == null ? null : Number(v) };
 function tono(v) {
   const { m, c } = DATOS[dato], x = Math.max(m[0], Math.min(m.at(-1), v)), i = Math.min(m.length - 2, Math.max(0, m.findLastIndex(q => q <= x))), f = (x - m[i]) / (m[i + 1] - m[i]);
@@ -89,8 +103,8 @@ function ponDato(k) {
 }
 function pintaClima() {
   const D = DATOS[dato], e = $('leyclima'); $('leyenda').hidden = !!D.m; e.hidden = !D.m; if (!D.m) return;
-  const n = [...est.puntos.values()].filter(p => p.lat != null && est.ver[p.red] && valorDe(p) != null).length;
-  e.innerHTML = `<h2>${D.tit}</h2><div class="esc" style="background:linear-gradient(90deg,${D.c})"></div><div class="cor">${D.m.map(m => `<span>${m}</span>`).join('')}</div><p>${n ? `${n} ${n === 1 ? 'estación' : 'estaciones'}. ${D.nota}` : 'Sin lecturas por ahora'}</p>`;
+  const L = [...est.puntos.values()].filter(p => p.lat != null && est.ver[p.red] && valorDe(p) != null), n = L.length, dif = L.some(p => difiere(p, dato));
+  e.innerHTML = `<h2>${D.tit}</h2><div class="esc" style="background:linear-gradient(90deg,${D.c})"></div><div class="cor">${D.m.map(m => `<span>${m}</span>`).join('')}</div><p>${n ? `${n} ${n === 1 ? 'estación' : 'estaciones'}${dif ? ' · <i class="avi"></i>Difiere de la red oficial cercana' : ''}` : 'Sin lecturas por ahora'}</p>`;
 }
 // Capa de viento: la miden las estaciones oficiales. Su código se baja la primera vez que se enciende.
 let vientoOn = false, capaViento = null;
@@ -151,7 +165,7 @@ function pintaMarcas() {
       m = new mapboxgl.Marker({ element: b }).setLngLat([p.lon, p.lat]).addTo(mapa); est.marcas.set(p.id, m);
     }
     m.setLngLat([p.lon, p.lat]);
-    const b = m.getElement(), v = valorDe(p), i = dato === 'indice' && conIndice(p), clima = dato === 'indice' && p.clima, pon = { mk: 1, s: p.red === 'smability', o: p.red === 'oficial', off: !i && !clima && v == null, cl: !!clima, dat: v != null, osc: v != null && !tono(v).claro, sel: est.sel === p.id };
+    const b = m.getElement(), v = valorDe(p), i = dato === 'indice' && conIndice(p), clima = dato === 'indice' && p.clima, pon = { mk: 1, s: p.red === 'smability', o: p.red === 'oficial', off: !i && !clima && v == null, cl: !!clima, dat: v != null, dif: v != null && !!difiere(p, dato), osc: v != null && !tono(v).claro, sel: est.sel === p.id };
     for (let n = 1; n < 7; n++) pon['n' + n] = i && p.nivel === n;
     // Mapbox pone sus propias clases en el elemento: solo se tocan las nuestras.
     for (const [c, v] of Object.entries(pon)) b.classList.toggle(c, !!v);
@@ -187,7 +201,7 @@ function separa() {
 // Resumen al pasar el ratón. En pantallas táctiles no aparece: tocar abre la ficha.
 function pista(id) {
   const p = id && est.puntos.get(id), e = $('pista'); if (!p) { e.hidden = true; return }
-  const v = valorDe(p), i = conIndice(p), t = v != null ? [`<b class="pv" style="--c:${tono(v).fondo}"></b>${DATOS[dato].t} ${v.toFixed(dato === 'temperatura' ? 1 : 0)} ${CLIMA[dato][1]}`, p.clima ? hace(ahora() - p.ultimo).replace('hace', 'Dato de hace') : `${hora(p.hora - 3600)} a ${hora(p.hora)}`] : dato !== 'indice' && p.enLinea ? [`No reporta ${DATOS[dato].t.toLowerCase()}`, ''] : i ? [`<b class="pv" style="--c:${color(p.color)}"></b>${esc(p.indice)} ${numero(p)}, ${esc(p.categoria)}`, `${hora(p.hora - 3600)} a ${hora(p.hora)}`]
+  const v = valorDe(p), i = conIndice(p), t = v != null ? [`<b class="pv" style="--c:${tono(v).fondo}"></b>${DATOS[dato].t} ${v.toFixed(dato === 'temperatura' ? 1 : 0)} ${CLIMA[dato][1]}`, p.clima ? hace(ahora() - p.ultimo).replace('hace', 'Dato de hace') : `${hora(p.hora - 3600)} a ${hora(p.hora)}${difiere(p, dato) ? `<br>${textoDif(dato, difiere(p, dato))} que la red oficial cercana` : ''}`] : dato !== 'indice' && p.enLinea ? [`No reporta ${DATOS[dato].t.toLowerCase()}`, ''] : i ? [`<b class="pv" style="--c:${color(p.color)}"></b>${esc(p.indice)} ${numero(p)}, ${esc(p.categoria)}`, `${hora(p.hora - 3600)} a ${hora(p.hora)}`]
     : p.clima ? [`${grados(p)}C, clima`, hace(ahora() - p.ultimo).replace('hace', 'Dato de hace')] : p.enLinea ? ['En línea', 'Sin horas completas'] : ['Sin señal', `Último dato ${hace(ahora() - p.ultimo)}`];
   e.innerHTML = `<strong>${esc(p.nombre)}</strong><span>${t[0]}</span><small>${t[1]}</small>`; e.hidden = false;
   const q = est.marcas.get(id).getElement().getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight, x = Math.max(8, Math.min(innerWidth - w - 8, q.x + q.width / 2 - w / 2)), arriba = q.y - h - 10;
@@ -318,7 +332,7 @@ function pintaFicha() {
   ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} data-serie="${q.k}" style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt><button data-serie="${q.k}" data-fila="${q.k}" aria-label="Ver historial de ${NOMBRE[q.k]}">${NOMBRE[q.k]}</button> <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}${q.sinCalibrar ? '<em class="sc">Sin calibrar</em>' : ''}</dt><dd>${conDecimales(q.k, q.v)} <small>${unidad(q.k)}</small></dd>${q.color ? '<i></i>' : ''}</div>`).join('')}</dl>` : ''}
   ${p.clima ? rosa(p) : ''}
   ${p.enLinea ? `<div class="gr"><h4>Últimas ${est.hist.get(p.id)?.horas || (s && !p.legacy ? 48 : 36)} horas</h4>${barras(p)}</div>` : ''}
-  ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}
+  ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}${notaDif(p)}
   <div class="enl"><a href="https://t.me/airegptcdmx_bot" target="_blank" rel="noopener">${TELEGRAM}Pregúntale a AIreGPT</a><a href="https://airegpt.ai/" target="_blank" rel="noopener">Sitio de AIreGPT</a></div>`;
   $('ficha').scrollTop = arriba; const c = $('ficha').querySelector('.chips'); if (c) c.scrollLeft = corre;
   lectura(); if (foco) $('ficha').querySelector(foco)?.focus({ preventScroll: true });
