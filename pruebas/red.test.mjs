@@ -94,3 +94,10 @@ test('rosa de los vientos: corrige con brújula y declinación, y la calma no cu
   assert.equal(r.lecturas, 4); assert.equal(r.medibles, 3); assert.deepEqual(r.rumbos[2], [0, 2, 1, 0]);
   assert.ok(Math.abs(r.reciente.d - 48.6) < 1); assert.equal(rosa([f(1, 1, 1)], t, undefined), null);
 });
+
+test('viento: el campo da lo medido en la estación, va hacia el lado contrario de donde viene y no inventa lejos', async () => {
+  globalThis.window = {}; await import('../publico/viento.js'); const f = window.CAPAVIENTO.campo([{ lat: 19.4, lon: -99.1, v: 2, d: 90 }, { lat: 19.6, lon: -99.1, v: 3, d: 0 }]);
+  const w = f(19.4, -99.1); assert.ok(w.u < -1.9 && Math.abs(w.v) < .2); assert.equal(f(14.6, -90.5), null);
+  const e = estacion({ station_id: 'GAM', station_name: 'GAM', latitude: '19.48', longitude: '-99.09', reading_status: 'current', reading_time_UTC6: '2026-12-28 17:00', pollutants: {}, meteorological: { wind_speed: { avg_1h: { value: 2.3 } }, wind_direction: { avg_1h: { value: 0 } } } });
+  assert.deepEqual([e.viento.v, e.viento.d], [2.3, 0]);
+});

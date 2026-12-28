@@ -27,11 +27,14 @@ export const epoca = t => /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(t || '') ? Date.pars
 export function estacion(s) {
   const lat = Number(s.latitude), lon = Number(s.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) return null;
+  const m = k => { const v = s.meteorological?.[k]?.avg_1h?.value; return v == null || !Number.isFinite(Number(v)) ? null : Number(v) }, vv = m('wind_speed'), vd = m('wind_direction');
   const hora = epoca(s.reading_time_UTC6), r = s.reading_status === 'current' ? indice(Object.fromEntries(VARIABLES.map(k => [k, valor(k, s.pollutants?.[k]?.[PROMEDIO[k]]?.value)]))) : null;
   return {
     id: s.station_id, nombre: s.station_name, red: 'oficial', lugar: 'Valle de México', lat, lon,
     enLinea: !!r, ultimo: epoca(s.last_reading_time_UTC6) ?? hora, indice: 'IAS', ...(r && { ...r, hora }),
-    temperatura: s.meteorological?.temperature?.avg_1h?.value ?? null, humedad: s.meteorological?.relative_humidity?.avg_1h?.value ?? null
+    temperatura: s.meteorological?.temperature?.avg_1h?.value ?? null, humedad: s.meteorological?.relative_humidity?.avg_1h?.value ?? null,
+    // `d` es de dónde viene, en grados. Solo si es de la hora actual.
+    ...(s.reading_status === 'current' && vv >= 0 && vv != null && vd != null && { viento: { v: vv, d: vd, hora } })
   };
 }
 
