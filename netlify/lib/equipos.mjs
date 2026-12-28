@@ -2,6 +2,7 @@
 import IASFIJO from './visor/ias.js';
 import AQIEPA from './visor/aqi.js';
 import { zonaDe } from './registro.mjs';
+import { armar } from './series.mjs';
 
 const INDICES = { mx: IASFIJO.MX, epa: AQIEPA };
 const SIGLA = { mx: 'IAS', epa: 'AQI' };
@@ -41,17 +42,25 @@ export const sinSenal = (x, q) => ({ ...base(x, gps(q)), enLinea: false });
 export async function enLinea(x, filas, ahora, semana) {
   const { de, ks, ult } = porHora(filas), o = { ...base(x, ult?.g), enLinea: true }, z = ult?.g && zonaDe(...ult.g);
   const I = INDICES[z ? z.indice : 'mx'], cierre = Math.floor(ahora / 3600) - 1;
-  const V = Array.from({ length: 24 }, (_, i) => I.indice(de, ks, cierre - 23 + i));
   // La última hora puede tardar unos minutos en procesarse; entonces vale la anterior.
-  const i = V[23] ? 23 : V[22] ? 22 : -1, r = V[i];
-  o.fin = (cierre + 1) * 3600;
-  o.horas = V.map(v => v && { n: v.n, color: v.color });
+  const h = [cierre, cierre - 1].find(h => I.indice(de, ks, h)), r = h && I.indice(de, ks, h);
   if (!r) return o;
-  Object.assign(o, { hora: (cierre - 22 + i) * 3600, n: r.n, nivel: r.nivel, categoria: r.categoria, color: r.color, max: r.max, temperatura: ult.t, humedad: ult.hr });
+  Object.assign(o, { hora: (h + 1) * 3600, n: r.n, nivel: r.nivel, categoria: r.categoria, color: r.color, max: r.max, temperatura: ult.t, humedad: ult.hr });
   o.valores = Object.entries(r.por).map(([k, p]) => ({ k, v: p.v, color: p.color, ventana: p.ventana || I.VENTANA[k] }));
   if (r.nivel > 1 && !r.max.startsWith('pm')) try {
     const w = porHora(await semana());
     o.calibrar = IASFIJO.avisos(w.de, w.ks, cierre).map(a => a.k);
   } catch { /* sin la semana completa no se puede recomendar */ }
   return o;
+}
+
+// Las últimas 48 horas, cada una con los mismos promedios de la ficha. Las partículas piden 12 h antes de la primera.
+export const HORAS = 48;
+export function historial(filas, ahora) {
+  const { de, ks, ult } = porHora(filas), z = ult?.g && zonaDe(...ult.g), I = INDICES[z ? z.indice : 'mx'], cierre = Math.floor(ahora / 3600) - 1;
+  const h = I.indice(de, ks, cierre) ? cierre : cierre - 1;
+  return armar((h + 1) * 3600, HORAS, i => {
+    const t = h - HORAS + 1 + i, r = I.indice(de, ks, t);
+    return { r: r && { n: r.n, color: r.color, valores: Object.entries(r.por).map(([k, p]) => ({ k, v: p.v, color: p.color })) }, temperatura: de('temperature', t), humedad: de('humidity', t) };
+  });
 }

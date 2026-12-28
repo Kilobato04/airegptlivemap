@@ -11,7 +11,7 @@ const hace = s => { s = Math.max(0, s); const f = (n, a, b) => `hace ${n} ${n ==
 const ahora = () => Date.now() / 1000, conIndice = p => p.enLinea && p.nivel;
 const numero = p => p.n == null ? '+200' : p.n;
 
-const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, sel: null, hist: new Map() };
+const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, sel: null, serie: 'indice', sobre: null, hist: new Map() };
 let mapa = null;
 
 // La misma barra de AireGPT.
@@ -93,44 +93,78 @@ $('lista').onclick = e => {
 };
 
 /* ---------- ficha ---------- */
+// Historial por hora: una serie a la vez, con su valor al tocar o recorrer las barras.
+const SERIES = { indice: '', pm25: 'PM2.5', pm10: 'PM10', o3: 'O₃', no2: 'NO₂', so2: 'SO₂', co: 'CO', temperatura: 'Temp.', humedad: 'Humedad' };
+const UNI = { temperatura: '°C', humedad: '%' }, uni = k => k === 'indice' ? '' : UNI[k] || unidad(k);
+const cifra = (k, q) => k === 'indice' ? numero({ n: q[0] }) : k === 'temperatura' ? q[0].toFixed(1) : miles(q[0]);
+const dia = t => new Date(t * 1000).toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', weekday: 'short', day: 'numeric' });
+function serieActual() { const H = est.hist.get(est.sel), S = H && H.series; return S && { H, k: S[est.serie] ? est.serie : 'indice', S } }
+function topeDe(v) { // siguiente número redondo para el eje
+  const m = Math.max(...v, 1), e = 10 ** Math.floor(Math.log10(m)); return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map(x => x * e).find(x => x >= m);
+}
+function lectura() {
+  const a = serieActual(); if (!a) return; const { H, k, S } = a, V = S[k], ult = V.findLastIndex(Boolean);
+  const i = est.sobre != null && est.sobre < V.length ? est.sobre : ult, q = V[i], t = H.fin - (V.length - 1 - i) * 3600;
+  $('lec').innerHTML = `<b>${q ? `${cifra(k, q)} <small>${uni(k) || esc(est.puntos.get(est.sel).indice)}</small>` : 'Sin dato'}</b><span>${dia(t - 3600)}, ${hora(t - 3600)} a ${hora(t)}</span>`;
+  [...$('ficha').querySelectorAll('.ba i')].forEach((e, j) => e.classList.toggle('sob', j === i));
+}
 function barras(p) {
-  const H = p.red === 'oficial' ? est.hist.get(p.id) : { fin: p.fin, horas: p.horas };
-  if (H === 'error') return '<p>No se pudo cargar el historial.</p>';
-  if (!H || !H.horas) return '<p>Cargando historial</p>';
-  if (!H.horas.some(Boolean)) return '<p>Sin horas completas en las últimas 24 h.</p>';
-  const alto = q => q.n ?? 250, top = Math.max(50, Math.ceil(Math.max(...H.horas.filter(Boolean).map(alto)) / 50) * 50), t0 = H.fin - 86400;
-  return `<div class="ba" role="img" aria-label="${esc(p.indice)} por hora, máximo ${Math.max(...H.horas.filter(Boolean).map(alto))}">${H.horas.map((q, i) => q ? `<i style="--h:${(alto(q) / top * 100).toFixed(1)};--c:${color(q.color)}" title="${hora(t0 + i * 3600)} a ${hora(t0 + (i + 1) * 3600)}: ${numero(q)}"></i>` : `<i class="no" title="${hora(t0 + i * 3600)}: sin datos"></i>`).join('')}</div><div class="ej"><span>${hora(t0)}</span><span>${hora(t0 + 43200)}</span><span>${hora(H.fin)}</span></div>`;
+  const H = est.hist.get(p.id), a = H && H.series ? serieActual() : null;
+  if (H === 'error') return '<p class="esp">No se pudo cargar el historial. Se reintenta en un minuto.</p>';
+  if (!a) return '<p class="esp">Cargando historial</p>';
+  const { k, S } = a, V = S[k]; if (!V) return '<p class="esp">Sin horas completas en este periodo.</p>';
+  const alto = q => q[0] ?? 250, vs = V.filter(Boolean).map(alto), top = k === 'indice' ? Math.max(50, Math.ceil(Math.max(...vs) / 50) * 50) : topeDe(vs), t0 = H.fin - V.length * 3600;
+  const v = (p.valores || []).find(q => q.k === k), nota = v ? v.ventana + ', por hora' : k === 'indice' ? 'Índice por hora' : UNI[k] ? 'Promedio por hora' : 'Por hora';
+  return `<div class="chips" role="group" aria-label="Variable">${Object.keys(SERIES).filter(x => S[x]).map(x => `<button data-serie="${x}" aria-pressed="${x === k}">${SERIES[x] || esc(p.indice)}</button>`).join('')}</div>
+  <div id="lec" aria-live="polite"></div>
+  <div class="gf"><div class="eje"><span>${miles(top)}</span><span>${top / 2 >= 10 ? miles(top / 2) : top / 2}</span><span>0</span></div><div class="ba" role="img" aria-label="${SERIES[k] || esc(p.indice)}, ${V.length} horas, de ${Math.min(...vs)} a ${Math.max(...vs)}">${V.map(q => q ? `<i style="--h:${Math.max(0, alto(q) / top * 100).toFixed(1)};--c:${q[1] ? color(q[1]) : 'var(--acc)'}"></i>` : '<i class="no"></i>').join('')}</div></div>
+  <div class="ej">${[0, 1 / 3, 2 / 3].map(f => { const t = t0 + V.length * f * 3600; return `<span>${dia(t)}<br>${hora(t)}</span>` }).join('')}<span>${dia(H.fin)}<br>${hora(H.fin)}</span></div><p class="vent">${esc(nota)}</p>`;
 }
 function pintaFicha() {
   const p = est.puntos.get(est.sel); if (!p) return cierraFicha();
   const i = conIndice(p), s = p.red === 'smability', d = ahora() - p.ultimo;
   const ext = [p.temperatura != null && `${TEMPERATURA}${Number(p.temperatura).toFixed(1)} °C`, p.humedad != null && `${GOTA}${Math.round(p.humedad)} %`, s && p.enLinea && p.bateria != null && `${PILA}Batería ${Math.min(100, Math.round(p.bateria))} %`].filter(Boolean);
-  const foco = $('ficha').contains(document.activeElement), arriba = $('ficha').scrollTop;
+  const act = $('ficha').contains(document.activeElement) && document.activeElement, arriba = $('ficha').scrollTop, corre = $('ficha').querySelector('.chips')?.scrollLeft || 0;
+  const foco = act && (act.dataset.serie ? `.chips [data-serie=${act.dataset.serie}]` : act.dataset.fila ? `[data-fila=${act.dataset.fila}]` : '.x');
   $('ficha').innerHTML = `<div class="fh"><div><h2>${s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
   <div class="est"><i class="pt${p.enLinea ? ' on' : ''}"></i>${p.enLinea ? `En línea, dato de ${hace(d)}` : `Sin señal, último dato ${hace(d)}`}</div>
   ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600)} a ${hora(p.hora)}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${miles(p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
   ${p.calibrar?.length ? `<p class="nota">Conviene calibrar ${p.calibrar.map(k => NOMBRE[k]).join(' y ')}: el valor puede salir alto.</p>` : ''}
-  ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt>${NOMBRE[q.k]} <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}</dt><dd>${miles(q.v)} <small>${unidad(q.k)}</small></dd><i></i></div>`).join('')}</dl>` : ''}
-  ${p.enLinea ? `<div class="gr"><h4>${esc(p.indice)} de las últimas 24 horas</h4>${barras(p)}</div>` : ''}
+  ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} data-serie="${q.k}" style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt><button data-serie="${q.k}" data-fila="${q.k}" aria-label="Ver historial de ${NOMBRE[q.k]}">${NOMBRE[q.k]}</button> <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}</dt><dd>${miles(q.v)} <small>${unidad(q.k)}</small></dd><i></i></div>`).join('')}</dl>` : ''}
+  ${p.enLinea ? `<div class="gr"><h4>Últimas ${est.hist.get(p.id)?.horas || (s ? 48 : 36)} horas</h4>${barras(p)}</div>` : ''}
   ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}`;
-  $('ficha').scrollTop = arriba; if (foco) $('ficha').querySelector('.x').focus({ preventScroll: true });
+  $('ficha').scrollTop = arriba; const c = $('ficha').querySelector('.chips'); if (c) c.scrollLeft = corre;
+  lectura(); if (foco) $('ficha').querySelector(foco)?.focus({ preventScroll: true });
 }
 async function pideHistorial(p) {
   const v = est.hist.get(p.id); if (v && v !== 'error' && v.fin >= p.hora) return;
-  let r; try { const q = await fetch(`/api/historial/${encodeURIComponent(p.id)}`); if (!q.ok) throw 0; r = await q.json() } catch { r = v && v !== 'error' ? v : 'error' }
+  let r; try { const q = await fetch(`/api/historial/${encodeURIComponent(p.id)}`); if (!q.ok) throw 0; r = await q.json() } catch { r = v || 'error' }
   est.hist.set(p.id, r); if (est.sel === p.id) pintaFicha();
 }
 function abreFicha(id) {
   const p = est.puntos.get(id); if (!p) return;
   if (innerWidth < 821) abreLista(false);
-  est.sel = id; $('ficha').hidden = false; $('ficha').scrollTop = 0; pintaFicha(); pintaMarcas();
+  est.sel = id; est.sobre = null; $('ficha').hidden = false; $('ficha').scrollTop = 0; pintaFicha(); pintaMarcas();
   // En celular la ficha sube desde abajo: si tapa el punto, el mapa se recorre.
   if (mapa && p.lat != null && innerWidth < 821 && !mapa.isMoving()) { const y = mapa.project([p.lon, p.lat]).y; if (y > innerHeight * .38 || y < 200) mapa.easeTo({ center: [p.lon, p.lat], offset: [0, -innerHeight * .22] }) }
-  if (p.red === 'oficial' && p.enLinea) pideHistorial(p);
+  if (p.enLinea) pideHistorial(p);
   history.replaceState(null, '', `?estacion=${encodeURIComponent(id)}`);
 }
 function cierraFicha() { if (!est.sel) return; est.sel = null; $('ficha').hidden = true; pintaMarcas(); history.replaceState(null, '', location.pathname) }
-$('ficha').onclick = e => { if (e.target.closest('.x')) cierraFicha() };
+$('ficha').onclick = e => {
+  if (e.target.closest('.x')) return cierraFicha();
+  const b = e.target.closest('[data-serie]'); if (!b) return;
+  est.serie = b.dataset.serie; pintaFicha();
+  const c = $('ficha').querySelector('.chips'), m = c?.querySelector('[aria-pressed=true]');
+  if (m) c.scrollLeft = m.offsetLeft - c.offsetLeft - (c.clientWidth - m.offsetWidth) / 2;
+  // Desde una fila de arriba, la gráfica puede quedar fuera de la vista.
+  if (b.closest('dl')) $('ficha').querySelector('.gr').scrollIntoView({ block: 'end', behavior: 'smooth' });
+};
+// Recorrer la gráfica con el dedo o el ratón. Al soltar el ratón fuera vuelve a la última hora.
+const recorre = e => { const g = e.target.closest('.ba'), c = g.getBoundingClientRect(), n = g.children.length; est.sobre = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - c.left) / c.width * n))); lectura() };
+$('ficha').addEventListener('pointerdown', e => { if (e.target.closest('.ba')) recorre(e) });
+$('ficha').addEventListener('pointermove', e => { if (e.target.closest?.('.ba')) recorre(e) });
+$('ficha').addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && e.target.closest('.ba') && !e.relatedTarget?.closest?.('.ba')) { est.sobre = null; lectura() } });
 addEventListener('keydown', e => { if (e.key === 'Escape') { cierraFicha(); abreLista(false) } });
 
 /* ---------- controles ---------- */
@@ -154,7 +188,7 @@ async function carga() {
     ultima = Date.now(); if (mapa) avisa(!d.smability ? 'Los equipos Smability no respondieron. Se reintenta en un minuto.' : !d.oficial ? 'La red oficial no respondió. Se reintenta en un minuto.' : '');
   } catch { avisa(est.puntos.size ? 'No se pudo actualizar. Se reintenta en un minuto.' : 'No se pudieron cargar los datos. Se reintenta en un minuto.') }
   pidiendo = false; pintaMarcas(); pintaLista();
-  if (est.sel) { pintaFicha(); const p = est.puntos.get(est.sel); if (p?.red === 'oficial' && p.enLinea) pideHistorial(p) }
+  if (est.sel) { pintaFicha(); const p = est.puntos.get(est.sel); if (p?.enLinea) pideHistorial(p) }
 }
 setInterval(() => { if (!document.hidden) carga() }, REFRESCO);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - ultima > REFRESCO) carga() });

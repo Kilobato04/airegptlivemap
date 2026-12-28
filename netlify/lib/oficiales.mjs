@@ -2,6 +2,7 @@
 // PM10 con los límites de PM2.5 y sale más alto; aquí se calcula con la misma tabla que el visor.
 import N from './smaa-ias.js';
 import IASFIJO from './visor/ias.js';
+import { armar } from './series.mjs';
 
 const VENTANA = { ...IASFIJO.VENTANA, so2: 'Promedio de 1 h' };
 const PROMEDIO = { pm25: 'avg_12h', pm10: 'avg_12h', o3: 'avg_1h', no2: 'avg_1h', so2: 'avg_1h', co: 'avg_8h' };
@@ -33,14 +34,16 @@ export function estacion(s) {
   };
 }
 
-// `series`: { variable: [{ timestamp, value }] } -> las 24 horas que terminan en la más reciente.
-export function historial(series) {
+// `respuestas`: { variable: [{ timestamp, value }] }. El servicio entrega 36 horas como máximo, y sus valores ya son los
+// promedios de la norma: 12 h ponderadas en partículas y 8 h en CO.
+export const HORAS = 36, CLIMA = { temperatura: 'temperature', humedad: 'relative_humidity' };
+export function historial(respuestas) {
   const m = new Map();
-  for (const [k, a] of Object.entries(series)) for (const x of a || []) {
-    const t = epoca(x.timestamp), v = valor(k, x.value); if (t == null || v == null) continue;
+  for (const k of [...VARIABLES, ...Object.keys(CLIMA)]) for (const x of respuestas[k] || []) {
+    const t = epoca(x.timestamp), v = k === 'temperatura' ? x.value : valor(k, x.value); if (t == null || v == null) continue;
     if (!m.has(t)) m.set(t, {}); m.get(t)[k] = v;
   }
-  if (!m.size) return { fin: null, horas: [] };
+  if (!m.size) return { fin: null, horas: HORAS, series: {} };
   const fin = Math.max(...m.keys());
-  return { fin, horas: Array.from({ length: 24 }, (_, i) => { const r = m.has(fin - (23 - i) * 3600) ? indice(m.get(fin - (23 - i) * 3600)) : null; return r && { n: r.n, color: r.color } }) };
+  return armar(fin, HORAS, i => { const q = m.get(fin - (HORAS - 1 - i) * 3600); return q && { r: indice(q), temperatura: q.temperatura, humedad: q.humedad } });
 }
