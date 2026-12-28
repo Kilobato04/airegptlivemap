@@ -13,7 +13,7 @@ const CLIMA = { temperatura: ['Temperatura', '°C'], humedad: ['Humedad', '%'], 
 const conDecimales = (k, v) => DECIMALES[k] ? v.toFixed(DECIMALES[k]) : miles(v), grados = p => p.clima?.temperatura != null ? `${Math.round(p.clima.temperatura)}°` : '–';
 const numero = p => p.n == null ? '+200' : p.n;
 
-const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, sel: null, serie: 'indice', sobre: null, hist: new Map() };
+const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, lista: 'smability', sel: null, serie: 'indice', sobre: null, hist: new Map() };
 let mapa = null;
 
 // La misma barra de AireGPT.
@@ -96,17 +96,21 @@ function separa() {
 /* ---------- lista de equipos ---------- */
 function pintaLista() {
   // Sin coordenadas en la API no hay dónde dibujarlo: va en la nota, y pasa solo al mapa y a la lista en cuanto la API las traiga.
-  const T = [...est.puntos.values()].filter(p => p.red === 'smability'), L = T.filter(p => p.lat != null), sin = T.filter(p => p.lat == null), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
+  const de = red => [...est.puntos.values()].filter(p => p.red === red), T = de('smability'), L = T.filter(p => p.lat != null), sin = T.filter(p => p.lat == null), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
   $('cuenta').innerHTML = L.length ? `<i class="pt on"></i>${on.length} en línea<i class="pt"></i>${off.length} sin señal` : 'Sin datos';
-  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
+  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
+  // Red oficial: primero la que marca el índice más alto; sin número es Extremadamente mala.
+  const O = de('oficial'), oOn = O.filter(p => p.enLinea).sort((a, b) => (b.n ?? 999) - (a.n ?? 999) || a.nombre.localeCompare(b.nombre)), oOff = O.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
   const g = (t, a) => a.length ? `<h2>${t} (${a.length})</h2>${a.map(it).join('')}` : '';
-  const foco = document.activeElement?.closest?.('#lista .it')?.dataset.id;
-  $('lista').innerHTML = g('En línea', on) + g('Sin señal', off) + (sin.length ? `<div class="ubicar"><h2>Por ubicar (${sin.length})</h2><ul>${sin.map(p => `<li><i class="pt${p.enLinea ? ' on' : ''}"></i><b>${esc(p.nombre)}</b><span>${p.enLinea ? 'en línea' : p.falla ? 'no respondió' : `último dato ${hace(ahora() - p.ultimo)}`}</span></li>`).join('')}</ul><p>Aparecerán en el mapa en cuanto la API traiga sus coordenadas.</p></div>` : '') || '<p class="gris">No se pudo cargar la lista de equipos.</p>';
-  if (foco) $('lista').querySelector(`[data-id="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
+  const act = document.activeElement?.closest?.('#lista button'), foco = act && (act.dataset.id ? `[data-id="${CSS.escape(act.dataset.id)}"]` : `[data-lista=${act.dataset.lista}]`), of = est.lista === 'oficial';
+  const pest = (red, t, n) => `<button data-lista="${red}" aria-pressed="${est.lista === red}">${t}<small>${n}</small></button>`;
+  $('lista').innerHTML = `<div class="pest" role="group" aria-label="Red">${pest('smability', 'Smability', T.length)}${pest('oficial', 'Red oficial', O.length)}</div>` + (of ? g('En línea', oOn) + g('Sin datos', oOff) || '<p class="gris">No se pudo cargar la red oficial.</p>' : g('En línea', on) + g('Sin señal', off) + (sin.length ? `<div class="ubicar"><h2>Por ubicar (${sin.length})</h2><ul>${sin.map(p => `<li><i class="pt${p.enLinea ? ' on' : ''}"></i><b>${esc(p.nombre)}</b><span>${p.enLinea ? 'en línea' : p.falla ? 'no respondió' : `último dato ${hace(ahora() - p.ultimo)}`}</span></li>`).join('')}</ul><p>Aparecerán en el mapa en cuanto la API traiga sus coordenadas.</p></div>` : '') || '<p class="gris">No se pudo cargar la lista de equipos.</p>');
+  if (foco) $('lista').querySelector(foco)?.focus({ preventScroll: true });
 }
 function abreLista(v) { $('lista').hidden = !v; $('bred').setAttribute('aria-expanded', v) }
 $('bred').onclick = () => { const v = $('lista').hidden; if (v) cierraFicha(); abreLista(v) };
 $('lista').onclick = e => {
+  const t = e.target.closest('[data-lista]'); if (t) { est.lista = t.dataset.lista; pintaLista(); $('lista').scrollTop = 0; return }
   const b = e.target.closest('.it'), p = b && est.puntos.get(b.dataset.id); if (!p || p.lat == null) return;
   if (!est.ver[p.red]) capa(p.red, true);
   mapa?.easeTo({ center: [p.lon, p.lat], zoom: Math.max(mapa.getZoom(), 13), offset: innerWidth < 821 ? [0, -innerHeight * .22] : [0, 0] }); marcaCiudad(null);
@@ -156,7 +160,7 @@ function pintaFicha() {
   ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} data-serie="${q.k}" style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt><button data-serie="${q.k}" data-fila="${q.k}" aria-label="Ver historial de ${NOMBRE[q.k]}">${NOMBRE[q.k]}</button> <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}${q.sinCalibrar ? '<em class="sc">Sin calibrar</em>' : ''}</dt><dd>${conDecimales(q.k, q.v)} <small>${unidad(q.k)}</small></dd>${q.color ? '<i></i>' : ''}</div>`).join('')}</dl>` : ''}
   ${p.enLinea ? `<div class="gr"><h4>Últimas ${est.hist.get(p.id)?.horas || (s && !p.legacy ? 48 : 36)} horas</h4>${barras(p)}</div>` : ''}
   ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}
-  <div class="enl"><a href="https://t.me/airegptcdmx_bot" target="_blank" rel="noopener">${TELEGRAM}Pregúntale a AIreGPT</a><a href="https://smability.netlify.app/" target="_blank" rel="noopener">Sitio de AIreGPT</a></div>`;
+  <div class="enl"><a href="https://t.me/airegptcdmx_bot" target="_blank" rel="noopener">${TELEGRAM}Pregúntale a AIreGPT</a><a href="https://airegpt.ai/" target="_blank" rel="noopener">Sitio de AIreGPT</a></div>`;
   $('ficha').scrollTop = arriba; const c = $('ficha').querySelector('.chips'); if (c) c.scrollLeft = corre;
   lectura(); if (foco) $('ficha').querySelector(foco)?.focus({ preventScroll: true });
 }
