@@ -86,3 +86,11 @@ test('la gráfica redondea una sola vez, igual que la ficha', async () => {
   const s = armar(0, 1, () => ({ r: { n: 76, color: '#FFFF00', valores: [{ k: 'pm10', v: 48.49, color: '#FFFF00' }] }, simple: { ch4: 0.043, temperatura: 21.26 } })).series;
   assert.deepEqual([s.pm10[0][0], s.ch4[0][0], s.temperatura[0][0]], [48, 0.04, 21.3]);
 });
+
+test('rosa de los vientos: corrige con brújula y declinación, y la calma no cuenta en los rumbos', async () => {
+  const { rosa } = await import('../netlify/lib/chaak.mjs'), t = 1798498800;
+  const f = (i, v, d) => ({ timestamp: t - i * 60, wind_speed: v, wind_direction: d, compass: 305 });
+  const r = rosa([f(1, 1.5, 100), f(2, 1.5, 101), f(3, 3, 99), f(4, .2, 200), f(2000, 5, 10)], t, 3.9); // 100 + 305 + 3.9 = 48.9, NE
+  assert.equal(r.lecturas, 4); assert.equal(r.medibles, 3); assert.deepEqual(r.rumbos[2], [0, 2, 1, 0]);
+  assert.ok(Math.abs(r.reciente.d - 48.6) < 1); assert.equal(rosa([f(1, 1, 1)], t, undefined), null);
+});

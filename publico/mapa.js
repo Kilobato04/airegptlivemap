@@ -199,6 +199,23 @@ $('lista').onclick = e => {
   abreFicha(p.id);
 };
 
+/* ---------- rosa de los vientos ---------- */
+const RUMBO = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'], VIENTOS = [['0.5 a 1', '#7c3f06'], ['1 a 2', '#b45f06'], ['2 a 4', '#ee9b3a'], ['más de 4', '#fde0b0']];
+function rosa(p) {
+  const r = est.hist.get(p.id)?.rosa; if (!r) return '';
+  const R0 = 30, R1 = 118, T = r.rumbos.map(a => a.reduce((x, y) => x + y, 0)), mx = Math.max(1, ...T), pc = n => Math.round(n / (r.medibles || 1) * 100), i0 = T.indexOf(mx), w = r.reciente, u = v => v.toFixed(1);
+  const P = (x, g) => { const a = g * Math.PI / 180; return `${(150 + x * Math.sin(a)).toFixed(1)} ${(150 - x * Math.cos(a)).toFixed(1)}` };
+  let s = [.5, 1].map(f => `<circle cx="150" cy="150" r="${R0 + f * (R1 - R0)}" class="aro"/>`).join('');
+  r.rumbos.forEach((a, i) => { let c = 0, g = i * 22.5; a.forEach((n, j) => { if (!n) return; const x = R0 + c / mx * (R1 - R0), y = R0 + (c += n) / mx * (R1 - R0); s += `<path d="M${P(x, g - 9.6)}L${P(y, g - 9.6)}A${y} ${y} 0 0 1 ${P(y, g + 9.6)}L${P(x, g + 9.6)}A${x} ${x} 0 0 0 ${P(x, g - 9.6)}Z" fill="${VIENTOS[j][1]}"><title>Del ${RUMBO[i]}: ${pc(T[i])} % del tiempo con viento</title></path>` }) });
+  s += [['N', 0], ['E', 90], ['S', 180], ['O', 270]].map(([t, g]) => { const [x, y] = P(134, g).split(' '); return `<text x="${x}" y="${+y + 5}">${t}</text>` }).join('');
+  if (r.medibles) s += `<text class="pc" x="${P(R1, 45).split(' ')[0]}" y="${+P(R1, 45).split(' ')[1] - 6}">${pc(mx)} %</text>`;
+  if (w?.d != null) s += `<path class="fle" transform="translate(150 150) rotate(${(w.d + 180).toFixed(0)})" d="M0 -30V-70M-9 -60L0 -71L9 -60"/>`;
+  s += `<circle cx="150" cy="150" r="25" class="cen"/><text class="v" x="150" y="${!w || w.calma ? 155 : 151}">${!w ? '–' : w.calma ? 'Calma' : u(w.v)}</text>${w && !w.calma ? '<text class="ms" x="150" y="164">m/s</text>' : ''}`;
+  const dom = r.medibles ? `Vino más seguido del ${RUMBO[i0]} (${pc(mx)} % del viento medible)` : 'No hubo viento medible';
+  return `<div class="rosa"><h4>Rosa de los vientos, últimas ${r.horas} horas</h4><svg viewBox="0 0 300 300" role="img" aria-label="${dom}">${s}</svg><ul>${VIENTOS.map(([t, c]) => `<li><i style="--c:${c}"></i>${t}</li>`).join('')}<li>m/s</li></ul>
+  <p>${dom}. En calma, menos de 0.5 m/s, el ${100 - Math.round(r.medibles / r.lecturas * 100)} % del tiempo. Promedio ${u(r.media)} m/s, máxima ${u(r.maxima)} m/s.</p><p class="vent">Cada pétalo apunta hacia el lado de donde viene el viento.${w ? ' Al centro, la velocidad promedio de los últimos 30 minutos.' : ''}${w?.d != null ? ' La flecha indica hacia dónde sopló en ese lapso.' : w?.variable ? ' En ese lapso la dirección cambió mucho.' : ''}</p></div>`;
+}
+
 /* ---------- ficha ---------- */
 // Historial por hora: una serie a la vez, con su valor al tocar o recorrer las barras.
 const SERIES = { indice: '', pm25: 'PM2.5', pm10: 'PM10', o3: 'O₃', no2: 'NO₂', so2: 'SO₂', co: 'CO', h2s: 'H₂S', nh3: 'NH₃', ch4: 'CH₄', temperatura: 'Temp.', humedad: 'Humedad', viento: 'Viento', lluvia: 'Lluvia', presion: 'Presión', radiacion: 'Radiación' };
@@ -262,6 +279,7 @@ function pintaFicha() {
   ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600)} a ${hora(p.hora)}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${miles(p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.clima ? `<dl class="clm">${Object.entries(p.clima).filter(([k]) => CLIMA[k]).map(([k, v]) => `<div data-serie="${k}">${{ temperatura: TEMPERATURA, humedad: GOTA, viento: VIENTO, lluvia: LLUVIA, presion: PRESION, radiacion: SOL }[k]}<dt><button data-serie="${k}" data-fila="${k}" aria-label="Ver historial de ${CLIMA[k][0]}">${CLIMA[k][0]}</button></dt><dd>${conDecimales(k, v)} <small>${CLIMA[k][1]}</small></dd></div>`).join('')}</dl>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
   ${p.calibrar?.length ? `<p class="nota">Conviene calibrar ${p.calibrar.map(k => NOMBRE[k]).join(' y ')}: el valor puede salir alto.</p>` : ''}
   ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} data-serie="${q.k}" style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt><button data-serie="${q.k}" data-fila="${q.k}" aria-label="Ver historial de ${NOMBRE[q.k]}">${NOMBRE[q.k]}</button> <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}${q.sinCalibrar ? '<em class="sc">Sin calibrar</em>' : ''}</dt><dd>${conDecimales(q.k, q.v)} <small>${unidad(q.k)}</small></dd>${q.color ? '<i></i>' : ''}</div>`).join('')}</dl>` : ''}
+  ${p.clima ? rosa(p) : ''}
   ${p.enLinea ? `<div class="gr"><h4>Últimas ${est.hist.get(p.id)?.horas || (s && !p.legacy ? 48 : 36)} horas</h4>${barras(p)}</div>` : ''}
   ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}
   <div class="enl"><a href="https://t.me/airegptcdmx_bot" target="_blank" rel="noopener">${TELEGRAM}Pregúntale a AIreGPT</a><a href="https://airegpt.ai/" target="_blank" rel="noopener">Sitio de AIreGPT</a></div>`;
