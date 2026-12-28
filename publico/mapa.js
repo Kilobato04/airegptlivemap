@@ -37,13 +37,18 @@ function arco(p) {
 }
 
 /* ---------- mapa ---------- */
+// El mismo estilo que map.airegpt.ai (rainappcdmx, public/js/app.js). Es de la cuenta kilobato: el token debe ser de esa cuenta.
+const ESTILO = 'mapbox://styles/kilobato/cmkm0j41j009001rz6opkd82a', RESERVA = 'mapbox://styles/mapbox/dark-v11';
 function iniciaMapa() {
   const token = (window.RED_CONFIG || {}).mapboxToken;
   if (!window.mapboxgl || !token) return avisa(token ? 'No se pudo cargar el mapa. Revisa tu conexión.' : 'Falta configurar el token de Mapbox.');
   mapboxgl.accessToken = token;
   const [lon, lat, zoom] = document.querySelector('#ciudades .on').dataset.c.split(',').map(Number);
-  try { mapa = new mapboxgl.Map({ container: 'mapa', style: 'mapbox://styles/mapbox/dark-v11', center: [lon, lat], zoom: innerWidth < 821 ? zoom - .7 : zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false }) }
+  try { mapa = new mapboxgl.Map({ container: 'mapa', style: ESTILO, center: [lon, lat], zoom: innerWidth < 821 ? zoom - .7 : zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false }) }
   catch (e) { return avisa('Este navegador no puede mostrar el mapa. La lista de equipos sí funciona.') }
+  // Si el token no puede leer el estilo propio, entra el oscuro de Mapbox en vez de quedar vacío.
+  let listo = false; mapa.once('style.load', () => { listo = true });
+  mapa.on('error', e => { if (!listo && [401, 403, 404].includes(e.error?.status)) { listo = true; console.warn('Estilo propio no disponible', e.error.status); mapa.setStyle(RESERVA) } });
   mapa.touchZoomRotate.disableRotation();
   mapa.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
   mapa.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');

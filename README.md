@@ -26,7 +26,7 @@ Mapa público en tiempo real de los equipos Smability (Ciudad de México, Guadal
 ## Publicar en Netlify
 
 1. **Add new project > Import an existing project > GitHub** y elige este repositorio. La configuración ya viene en `netlify.toml`.
-2. En **Environment variables** agrega `MAPBOX_TOKEN` (token público), `SMAA_API_URL`, `CHAAK_API_URL` y `AIRE_API_URL`. Las direcciones no están en el código porque el repositorio es público. `SMAA_API_KEY` y `CHAAK_API_KEY` son opcionales, para cuando AWS pida llave.
+2. En **Environment variables** agrega `MAPBOX_TOKEN` (token público de la cuenta dueña del estilo, `ESTILO` en `publico/mapa.js`), `SMAA_API_URL`, `CHAAK_API_URL` y `AIRE_API_URL`. Las direcciones no están en el código porque el repositorio es público. `SMAA_API_KEY` y `CHAAK_API_KEY` son opcionales, para cuando AWS pida llave.
 3. En **Domain management** agrega `map.smability.io` y en el DNS crea un CNAME `map` hacia `<nombre>.netlify.app`.
 4. Si el token de Mapbox tiene restricción de URL, agrega el dominio nuevo.
 
