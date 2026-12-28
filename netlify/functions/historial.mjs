@@ -1,13 +1,15 @@
 // GET /api/historial/CUT o /api/historial/SMAA_004: índice, contaminantes, temperatura y humedad por hora.
-import { aire, smaa, json } from '../lib/apis.mjs';
-import { PUBLICOS } from '../lib/registro.mjs';
+import { aire, smaa, chaak, json } from '../lib/apis.mjs';
+import { esSmaa, esChaak } from '../lib/registro.mjs';
 import * as equipos from '../lib/equipos.mjs';
+import * as clima from '../lib/chaak.mjs';
 import * as oficiales from '../lib/oficiales.mjs';
 
 export default async req => {
   const id = new URL(req.url).pathname.split('/').pop();
   try {
-    if (PUBLICOS.includes(id)) return json(200, equipos.historial((await smaa({ action: 'hourly_history', deviceID: id, days: 3 })).data || [], Date.now() / 1000), 60);
+    if (esSmaa(id)) return json(200, equipos.historial((await smaa({ action: 'hourly_history', deviceID: id, days: 3 })).data || [], Date.now() / 1000), 60);
+    if (esChaak(id)) return json(200, await clima.historial(before => chaak({ action: 'history', deviceID: id, hours: 72, limit: 1000, before }), Date.now() / 1000), 300);
     if (!/^[A-Z]{3}$/.test(id)) return json(400, { error: 'Estación no válida.' });
     // «satation» es así en la API.
     const pide = async (k, v) => [k, (await aire(`satation/${id}/historical/36h?variable=${v}`)).data];

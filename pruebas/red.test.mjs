@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { indice, estacion, historial, epoca } from '../netlify/lib/oficiales.mjs';
 import { enLinea, sinSenal, historial as historialEquipo } from '../netlify/lib/equipos.mjs';
-import { PUBLICOS, zonaDe } from '../netlify/lib/registro.mjs';
+import { historial as historialChaak } from '../netlify/lib/chaak.mjs';
+import { zonaDe } from '../netlify/lib/registro.mjs';
 
 test('PM10 usa sus propios límites, no los de PM2.5', () => {
   assert.equal(indice({ pm10: 40 }).categoria, 'Buena');
@@ -46,15 +47,24 @@ test('equipo recién encendido o sin señal: aparece sin índice', async () => {
   const r = await enLinea(x, [], ahora); assert.equal(r.n, undefined); assert.equal(r.lat, null);
   const s = sinSenal(x, { fixed_gps: '20.6,-103.4' }); assert.equal(s.enLinea, false); assert.equal(s.lugar, 'Guadalajara');
 });
-test('solo salen los equipos de la lista pública', async () => {
-  process.env.SMAA_API_URL = 'https://a.prueba'; process.env.AIRE_API_URL = 'https://b.prueba';
+test('H2S va como concentración sin calibrar y no cambia el índice', async () => {
+  const a = await enLinea(x, horas('19.41,-99.17'), ahora), b = await enLinea(x, horas('19.41,-99.17', { h2s_avg: 90 }), ahora);
+  assert.equal(a.n, b.n); assert.deepEqual(b.valores.at(-1), { k: 'h2s', v: 90, ventana: 'Promedio de 1 h', sinCalibrar: true }); assert.equal(historialEquipo(horas('19.41,-99.17', { h2s_avg: 90 }), ahora).series.h2s[47][0], 90);
+});
+test('CHAAK: promedia por hora entre páginas y no repite lecturas', async () => {
+  const cierre = Math.floor(ahora / 3600) * 3600, L = Array.from({ length: 48 * 60 }, (_, i) => ({ timestamp: cierre - 60 * (i + 1), temperature: i < 60 ? 20 : -1, wind_speed: 1 }));
+  let n = 0; const h = await historialChaak(async antes => { n++; return { data: L.filter(f => f.timestamp < antes).slice(0, 1000) } }, ahora);
+  assert.equal(n, 3); assert.equal(h.series.temperatura.length, 48); assert.equal(h.series.temperatura.every(Boolean), true); assert.deepEqual([h.series.temperatura[47][0], h.series.temperatura[0][0]], [20, -1]); assert.equal(h.series.lluvia, undefined);
+});
+test('salen todos los SMAA y CHAAK, también los apagados; lo demás no se consulta', async () => {
+  process.env.SMAA_API_URL = 'https://a.prueba'; process.env.AIRE_API_URL = 'https://b.prueba'; process.env.CHAAK_API_URL = 'https://c.prueba';
   const pedidos = [], antes = globalThis.fetch;
-  globalThis.fetch = async u => { u = String(u); pedidos.push(u); return new Response(JSON.stringify(u.includes('devices') ? { devices: [x, { deviceID: 'SMAA_017', timestamp: ahora }, { deviceID: 'SMAA_099', timestamp: ahora }] } : u.includes('b.prueba') ? { stations: [] } : { data: [] })) };
+  globalThis.fetch = async u => { u = String(u); pedidos.push(u); return new Response(JSON.stringify(u.includes('devices') ? u.includes('c.prueba') ? { devices: [{ deviceID: 'WS_900', timestamp: Date.now() / 1000 }, { deviceID: 'WS_001', timestamp: 1, fixed_gps: '19.37,-99.26' }] } : { devices: [x, { deviceID: 'SMAA_099', timestamp: ahora }, { deviceID: 'PRUEBA', timestamp: ahora }] } : u.includes('b.prueba') ? { stations: [] } : { data: [] })) };
   try {
-    const { default: red } = await import('../netlify/functions/red.mjs'), d = await (await red()).json();
-    assert.deepEqual(d.smability.map(e => e.id), ['SMAA_001']); assert.equal(pedidos.some(u => /SMAA_(017|099)/.test(u)), false);
-    const { default: hist } = await import('../netlify/functions/historial.mjs');
-    assert.equal((await hist(new Request('https://x/api/historial/SMAA_017'))).status, 400); assert.equal(pedidos.some(u => u.includes('SMAA_017')), false);
+    const { default: red } = await import('../netlify/functions/red.mjs'), { default: hist } = await import('../netlify/functions/historial.mjs');
+    assert.deepEqual((await (await red()).json()).smability.map(e => e.id), ['SMAA_001', 'SMAA_099', 'WS_001', 'WS_900']);
+    for (const id of ['PRUEBA', 'WS_9x', '..', 'SMAA_1&x']) assert.equal((await hist(new Request(`https://x/api/historial/${encodeURIComponent(id)}`))).status, 400);
+    assert.equal(pedidos.some(u => /PRUEBA|WS_9x/.test(u)), false);
   } finally { globalThis.fetch = antes }
-  assert.equal(PUBLICOS.length, 16); assert.equal(zonaDe(0, 0), null);
+  assert.equal(zonaDe(0, 0), null);
 });

@@ -45,5 +45,5 @@ export function historial(respuestas) {
   }
   if (!m.size) return { fin: null, horas: HORAS, series: {} };
   const fin = Math.max(...m.keys());
-  return armar(fin, HORAS, i => { const q = m.get(fin - (HORAS - 1 - i) * 3600); return q && { r: indice(q), temperatura: q.temperatura, humedad: q.humedad } });
+  return armar(fin, HORAS, i => { const q = m.get(fin - (HORAS - 1 - i) * 3600); return q && { r: indice(q), simple: { temperatura: q.temperatura, humedad: q.humedad } } });
 }

@@ -5,7 +5,8 @@ export function armar(fin, horas, hora) {
   const pon = (k, i, v) => { (series[k] ??= Array(horas).fill(null))[i] = v };
   H.forEach((x, i) => {
     if (x.r) { pon('indice', i, [x.r.n, x.r.color]); for (const q of x.r.valores) pon(q.k, i, [Math.round(q.v * 10) / 10, q.color]) }
-    for (const k of ['temperatura', 'humedad']) if (x[k] != null) pon(k, i, [Math.round(x[k] * 10) / 10]);
+    // Lo que no tiene categoría: clima y gases fuera del índice.
+    for (const [k, v] of Object.entries(x.simple || {})) if (v != null) pon(k, i, [Math.round(v * 10) / 10]);
   });
   return { fin, horas, series };
 }

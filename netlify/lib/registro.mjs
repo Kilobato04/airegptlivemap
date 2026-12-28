@@ -1,13 +1,16 @@
-// Qué equipos Smability salen en este mapa, que es público, y en qué ciudad está cada uno.
-// Un equipo solo aparece si está en esta lista: uno nuevo, o el de un cliente, no se publica por accidente.
-export const PUBLICOS = ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012', '013', '014', '015', '016'].map(n => `SMAA_${n}`);
+// Equipos Smability del mapa. Salen todos los SMAA y CHAAK de sus API, también los nuevos. Para quitar uno, agrega su número a OCULTOS:
+// deja de aparecer en el mapa y en su historial.
+export const OCULTOS = [];
+export const esSmaa = id => /^SMAA_\d+$/.test(id) && !OCULTOS.includes(id);
+export const esChaak = id => /^WS_\d+$/.test(id) && !OCULTOS.includes(id);
 
 // Igual que ZONAS del visor (smaa-movil, netlify/lib/registro.mjs). `indice` es el que usa el visor en cada ciudad:
 // 'mx', IAS de la NOM-172-SEMARNAT-2023; 'epa', AQI de la EPA.
 export const ZONAS = [
   { nombre: 'Ciudad de México', lat: 19.4113, lon: -99.1686, radio: 100, indice: 'mx' },
   { nombre: 'Guadalajara', lat: 20.6767, lon: -103.3475, radio: 100, indice: 'mx' },
-  { nombre: 'Ciudad de Guatemala', lat: 14.6133, lon: -90.5353, radio: 100, indice: 'epa' }
+  { nombre: 'Ciudad de Guatemala', lat: 14.6133, lon: -90.5353, radio: 100, indice: 'epa' },
+  { nombre: 'Colombia', lat: 2.9534, lon: -76.6964, radio: 100, indice: 'epa' }
 ];
 
 const RAD = Math.PI / 180;
