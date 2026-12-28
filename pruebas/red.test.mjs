@@ -39,7 +39,7 @@ test('equipo en línea: IAS en México, AQI en Guatemala, y un gas siempre en 0 
 });
 test('historial de un equipo: 48 horas y la última igual a la ficha', async () => {
   const f = Array.from({ length: 71 }, (_, i) => ({ ...horas('19.41,-99.17', { o3_avg: 40, temperature_avg: 21.44 })[0], pm10_avg: 20 + i, hour_timestamp_utc: ahora - 1800 - 3600 * (i + 1) }));
-  const h = historialEquipo(f, ahora), r = await enLinea(x, f, ahora);
+  const h = historialEquipo('SMAA_004', f, ahora), r = await enLinea(x, f, ahora);
   assert.equal(h.fin, r.hora); assert.equal(h.series.pm10.length, 48); assert.equal(h.series.pm10.every(Boolean), true); assert.equal(h.series.indice[47][0], r.n);
   assert.equal(h.series.co, undefined); assert.deepEqual(h.series.temperatura[47], [21.4]);
 });
@@ -49,7 +49,7 @@ test('equipo recién encendido o sin señal: aparece sin índice', async () => {
 });
 test('H2S va como concentración sin calibrar y no cambia el índice', async () => {
   const a = await enLinea(x, horas('19.41,-99.17'), ahora), b = await enLinea(x, horas('19.41,-99.17', { h2s_avg: 90 }), ahora);
-  assert.equal(a.n, b.n); assert.deepEqual(b.valores.at(-1), { k: 'h2s', v: 90, ventana: 'Promedio de 1 h', sinCalibrar: true }); assert.equal(historialEquipo(horas('19.41,-99.17', { h2s_avg: 90 }), ahora).series.h2s[47][0], 90);
+  assert.equal(a.n, b.n); assert.deepEqual(b.valores.at(-1), { k: 'h2s', v: 90, ventana: 'Promedio de 1 h', sinCalibrar: true }); assert.equal(historialEquipo('SMAA_004', horas('19.41,-99.17', { h2s_avg: 90 }), ahora).series.h2s[47][0], 90);
 });
 test('CHAAK: promedia por hora entre páginas y no repite lecturas', async () => {
   const cierre = Math.floor(ahora / 3600) * 3600, L = Array.from({ length: 48 * 60 }, (_, i) => ({ timestamp: cierre - 60 * (i + 1), temperature: i < 60 ? 20 : -1, wind_speed: 1 }));
@@ -72,4 +72,17 @@ test('salen todos los SMAA y CHAAK, también los apagados; lo demás no se consu
     assert.equal(pedidos.some(u => /PRUEBA|WS_9x/.test(u)), false);
   } finally { globalThis.fetch = antes }
   assert.equal(zonaDe(0, 0), null);
+});
+
+test('SMAA_017 usa el índice de su sitio en el visor, no el de la ciudad donde está', async () => {
+  const { indiceDe } = await import('../netlify/lib/registro.mjs');
+  assert.equal(indiceDe('SMAA_017', { indice: 'mx' }), 'epa');
+  assert.equal(indiceDe('SMAA_004', { indice: 'mx' }), 'mx');
+  assert.equal(indiceDe('SMAA_001', { indice: 'epa' }), 'epa');
+});
+
+test('la gráfica redondea una sola vez, igual que la ficha', async () => {
+  const { armar } = await import('../netlify/lib/series.mjs');
+  const s = armar(0, 1, () => ({ r: { n: 76, color: '#FFFF00', valores: [{ k: 'pm10', v: 48.49, color: '#FFFF00' }] }, simple: { ch4: 0.043, temperatura: 21.26 } })).series;
+  assert.deepEqual([s.pm10[0][0], s.ch4[0][0], s.temperatura[0][0]], [48, 0.04, 21.3]);
 });

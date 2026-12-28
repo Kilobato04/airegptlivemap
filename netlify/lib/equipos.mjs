@@ -1,7 +1,7 @@
 // Equipos Smability: los mismos datos y el mismo cálculo que las tarjetas «Ver todos» del visor fijo.
 import IASFIJO from './visor/ias.js';
 import AQIEPA from './visor/aqi.js';
-import { zonaDe } from './registro.mjs';
+import { zonaDe, indiceDe } from './registro.mjs';
 import { armar } from './series.mjs';
 
 const INDICES = { mx: IASFIJO.MX, epa: AQIEPA };
@@ -34,7 +34,7 @@ const base = (x, g) => {
   const z = g && zonaDe(...g);
   return {
     id: x.deviceID, nombre: x.deviceID, red: 'smability', lugar: z ? z.nombre : '', lat: g ? g[0] : null, lon: g ? g[1] : null,
-    bateria: num(x.battery), ultimo: Number(x.timestamp), indice: z ? SIGLA[z.indice] : 'IAS'
+    bateria: num(x.battery), ultimo: Number(x.timestamp), indice: SIGLA[indiceDe(x.deviceID, z)]
   };
 };
 // Su consulta falló: se sabe si reporta, pero no dónde está ni qué mide. La página conserva lo último que vio de él.
@@ -44,7 +44,7 @@ export const sinSenal = (x, q) => ({ ...base(x, gps(q)), enLinea: false });
 // `x` viene de action=devices y `filas` de hourly_history. `semana` da 8 días, y solo se pide si un gas sube el índice.
 export async function enLinea(x, filas, ahora, semana) {
   const { de, ks, otros, ult } = porHora(filas), o = { ...base(x, ult?.g), enLinea: true }, z = ult?.g && zonaDe(...ult.g);
-  const I = INDICES[z ? z.indice : 'mx'], cierre = Math.floor(ahora / 3600) - 1;
+  const I = INDICES[indiceDe(x.deviceID, z)], cierre = Math.floor(ahora / 3600) - 1;
   // La última hora puede tardar unos minutos en procesarse; entonces vale la anterior.
   const h = [cierre, cierre - 1].find(h => I.indice(de, ks, h)), r = h && I.indice(de, ks, h);
   if (!r) return o;
@@ -60,8 +60,8 @@ export async function enLinea(x, filas, ahora, semana) {
 
 // Las últimas 48 horas, cada una con los mismos promedios de la ficha. Las partículas piden 12 h antes de la primera.
 export const HORAS = 48;
-export function historial(filas, ahora) {
-  const { de, ks, otros, ult } = porHora(filas), z = ult?.g && zonaDe(...ult.g), I = INDICES[z ? z.indice : 'mx'], cierre = Math.floor(ahora / 3600) - 1;
+export function historial(id, filas, ahora) {
+  const { de, ks, otros, ult } = porHora(filas), z = ult?.g && zonaDe(...ult.g), I = INDICES[indiceDe(id, z)], cierre = Math.floor(ahora / 3600) - 1;
   const h = I.indice(de, ks, cierre) ? cierre : cierre - 1;
   return armar((h + 1) * 3600, HORAS, i => {
     const t = h - HORAS + 1 + i, r = I.indice(de, ks, t);

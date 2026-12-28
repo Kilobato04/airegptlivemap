@@ -8,11 +8,13 @@ import * as oficiales from '../lib/oficiales.mjs';
 export default async req => {
   const id = new URL(req.url).pathname.split('/').pop();
   try {
-    if (esSmaa(id)) return json(200, equipos.historial((await smaa({ action: 'hourly_history', deviceID: id, days: 3 })).data || [], Date.now() / 1000), 60);
+    if (esSmaa(id)) return json(200, equipos.historial(id, (await smaa({ action: 'hourly_history', deviceID: id, days: 3 })).data || [], Date.now() / 1000), 60);
     if (esChaak(id)) return json(200, await clima.historial(before => chaak({ action: 'history', deviceID: id, hours: 72, limit: 1000, before }), Date.now() / 1000), 300);
     if (!/^[A-Z][A-Z0-9]{2}$/.test(id) || !visible(id)) return json(400, { error: 'Estación no válida.' });
+    // Contesta 404 si la estación no tuvo ese contaminante en 36 h: eso no es una falla.
+    const sinRegistro = e => { if (e.message !== 'Respondió 404') throw e; return { data: [] } };
     // «satation» es así en la API.
-    const pide = async (k, v) => [k, (await aire(`satation/${id}/historical/36h?variable=${v}`)).data];
+    const pide = async (k, v) => [k, (await aire(`satation/${id}/historical/36h?variable=${v}`).catch(sinRegistro)).data];
     // Si falta un contaminante, el índice podría salir más bajo de lo real: mejor no mostrarlo. El clima sí puede faltar.
     const r = await Promise.all([...oficiales.VARIABLES.map(k => pide(k, k)), ...Object.entries(oficiales.CLIMA).map(([k, v]) => pide(k, v).catch(() => [k, null]))]);
     return json(200, oficiales.historial(Object.fromEntries(r)), 300);

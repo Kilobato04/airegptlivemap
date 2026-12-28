@@ -14,6 +14,11 @@ export const ZONAS = [
   { nombre: 'Colombia', lat: 2.9534, lon: -76.6964, radio: 100, indice: 'epa' }
 ];
 
+// Equipos con un índice propio en el visor (SITIOS de smaa-movil), distinto al de la ciudad donde están: SMAA_017 va a Colombia y
+// solo mide partículas, así que abre con AQI de la EPA.
+export const INDICE_PROPIO = { SMAA_017: 'epa' };
+export const indiceDe = (id, zona) => INDICE_PROPIO[id] || zona?.indice || 'mx';
+
 const RAD = Math.PI / 180;
 export function km(a, b, c, d) {
   const x = Math.sin((c - a) * RAD / 2) ** 2 + Math.cos(a * RAD) * Math.cos(c * RAD) * Math.sin((d - b) * RAD / 2) ** 2;

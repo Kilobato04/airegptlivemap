@@ -13,6 +13,9 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://map.smability.io/">
+<link rel="preconnect" href="https://api.mapbox.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Los datos y el código se piden desde el principio, sin esperar a Mapbox. -->
+<link rel="preload" href="/api/red" as="fetch" crossorigin><link rel="preload" href="mapa.js" as="script">
 <link rel="icon" href="icono-192.png"><link rel="apple-touch-icon" href="icono-180.png">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css" rel="stylesheet">
