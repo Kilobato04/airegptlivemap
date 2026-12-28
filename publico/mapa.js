@@ -27,7 +27,8 @@ function pintaEscala() {
   for (const b of $('leyenda').querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', est.cat.has(+b.dataset.cat));
   $('leyenda').classList.toggle('filtra', est.cat.size > 0);
   const n = [...est.puntos.values()].filter(p => p.lat != null && est.ver[p.red] && pasa(p)).length;
-  const t = est.cat.size ? `${n} ${n === 1 ? 'estación' : 'estaciones'} en ${ESCALA.filter((_, i) => est.cat.has(i + 1)).map(e => e[1].replace('Extremadamente mala', 'Extrema')).join(' y ')} <button data-todas>Ver todas</button>` : 'IAS en México, AQI en Guatemala';
+  const t = est.cat.size ? `${n} ${n === 1 ? 'estación' : 'estaciones'} en ${ESCALA.filter((_, i) => est.cat.has(i + 1)).map(e => e[1].replace('Extremadamente mala', 'Extrema')).join(' y ')} <button data-todas>Ver todas</button>` 
+    : `IAS en México, AQI en ${['Guatemala', ...[...est.puntos.values()].filter(p => conIndice(p) && p.indice === 'AQI' && !/Guatemala/.test(p.lugar)).map(p => esc(p.nombre))].join(' y ')}`;
   if ($('pie').innerHTML !== t) $('pie').innerHTML = t;
 }
 $('leyenda').onclick = e => {
