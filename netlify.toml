@@ -1,0 +1,36 @@
+# map.smability.io. Se publica solo publico/; config.js se escribe con el token de Mapbox de la variable MAPBOX_TOKEN.
+# La carpeta network/ es la versión anterior, que sigue en cPanel hasta el cambio de dominio. Netlify no la publica.
+[build]
+  publish = "dist"
+  command = "rm -rf dist && cp -r publico dist && printf 'window.RED_CONFIG={mapboxToken:\"%s\"};\\n' \"$MAPBOX_TOKEN\" > dist/config.js"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Enlaces con la dirección de la versión anterior.
+[[redirects]]
+  from = "/network/map.html"
+  to = "/"
+  status = 301
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    # Quién puede mostrar el mapa dentro de su página: el visor.
+    Content-Security-Policy = "frame-ancestors 'self' https://cloud.smability.io https://smabilitycloud.netlify.app"
+
+[[headers]]
+  for = "/*.js"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/*.css"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
