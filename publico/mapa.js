@@ -58,22 +58,46 @@ function arco(p) {
 /* ---------- mapa ---------- */
 // El mismo estilo que map.airegpt.ai (rainappcdmx, public/js/app.js). Es de la cuenta kilobato: el token debe ser de esa cuenta.
 const ESTILO = 'mapbox://styles/kilobato/cmkm0j41j009001rz6opkd82a', RESERVA = 'mapbox://styles/mapbox/dark-v11';
+// Fondos del selector. «Sencillo» usa OpenFreeMap: mapa libre de OpenStreetMap, sin llave ni costo por uso.
+const FONDOS = { detallado: ['Detallado', ESTILO], sencillo: ['Sencillo', 'fondo-sencillo.json'] };
+let fondo = 'detallado', abierto = false, conMosaicos = false;
+try { if (FONDOS[localStorage.getItem('fondo')]) fondo = localStorage.getItem('fondo') } catch { }
+function ponFondo(k, guarda = true) {
+  if (k === fondo) return;
+  fondo = k; abierto = conMosaicos = false; mapa.setStyle(FONDOS[k][1], { diff: false }); pintaFondos();
+  if (guarda) try { localStorage.setItem('fondo', k) } catch { }
+}
+function pintaFondos() { for (const b of document.querySelectorAll('[data-fondo]')) b.setAttribute('aria-checked', b.dataset.fondo === fondo) }
+function abreFondos(v) { const m = $('fondos'); if (!m) return; m.hidden = !v; $('bfondo').setAttribute('aria-expanded', v) }
+const selectorFondo = {
+  onAdd() {
+    const d = document.createElement('div'); d.className = 'mapboxgl-ctrl mapboxgl-ctrl-group fon';
+    d.innerHTML = `<button id="bfondo" type="button" title="Fondo del mapa" aria-label="Fondo del mapa" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" role="radiogroup" aria-label="Fondo del mapa" hidden>${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div>`;
+    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
+    return this.d = d;
+  }, onRemove() { this.d.remove() }
+};
 function iniciaMapa() {
   const token = (window.RED_CONFIG || {}).mapboxToken;
   if (!window.mapboxgl || !token) return avisa(token ? 'No se pudo cargar el mapa. Revisa tu conexión.' : 'Falta configurar el token de Mapbox.');
   mapboxgl.accessToken = token;
   const [lon, lat, zoom] = document.querySelector('#ciudades .on').dataset.c.split(',').map(Number);
-  try { mapa = new mapboxgl.Map({ container: 'mapa', style: ESTILO, center: [lon, lat], zoom: innerWidth < 821 ? zoom - .7 : zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false }) }
+  try { mapa = new mapboxgl.Map({ container: 'mapa', style: FONDOS[fondo][1], center: [lon, lat], zoom: innerWidth < 821 ? zoom - .7 : zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false }) }
   catch (e) { return avisa('Este navegador no puede mostrar el mapa. La lista de equipos sí funciona.') }
   // Si el token no puede leer el estilo propio, entra el oscuro de Mapbox en vez de quedar vacío.
-  let listo = false; mapa.once('style.load', () => { listo = true });
-  mapa.on('error', e => { if (!listo && [401, 403, 404].includes(e.error?.status)) { listo = true; console.warn('Estilo propio no disponible', e.error.status); mapa.setStyle(RESERVA) } });
+  mapa.on('style.load', () => { abierto = true });
+  mapa.on('data', e => { if (e.sourceId === 'ofm' && e.tile?.state === 'loaded') conMosaicos = true });
+  mapa.on('error', e => {
+    if (fondo === 'sencillo') { if (!conMosaicos && (e.sourceId === 'ofm' || !abierto)) { ponFondo('detallado', false); avisa('El fondo sencillo no respondió. Se puso el detallado.'); setTimeout(() => avisa(''), 5000) } }
+    else if (!abierto && [401, 403, 404].includes(e.error?.status)) { abierto = true; console.warn('Estilo propio no disponible', e.error.status); mapa.setStyle(RESERVA) }
+  });
   mapa.touchZoomRotate.disableRotation();
   mapa.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-right');
   mapa.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right');
   mapa.addControl(new mapboxgl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'bottom-right');
+  mapa.addControl(selectorFondo, 'bottom-right'); pintaFondos();
   mapa.on('movestart', () => pista(null)); mapa.on('zoomend', separa); mapa.on('resize', separa);
-  mapa.on('click', () => { cierraFicha(); abreLista(false) });
+  mapa.on('click', () => { abreFondos(false); cierraFicha(); abreLista(false) });
 }
 function avisa(t) { $('aviso').textContent = t || ''; $('aviso').hidden = !t }
 
@@ -287,7 +311,7 @@ const recorre = e => { const g = e.target.closest('.ba'), c = g.getBoundingClien
 $('ficha').addEventListener('pointerdown', e => { if (e.target.closest('.ba')) recorre(e) });
 $('ficha').addEventListener('pointermove', e => { if (e.target.closest?.('.ba')) recorre(e) });
 $('ficha').addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && e.target.closest('.ba') && !e.relatedTarget?.closest?.('.ba')) { est.sobre = null; lectura() } });
-addEventListener('keydown', e => { if (e.key === 'Escape') { cierraFicha(); abreLista(false) } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { abreFondos(false); cierraFicha(); abreLista(false) } });
 
 /* ---------- controles ---------- */
 function marcaCiudad(b) { for (const x of $('ciudades').children) x.classList.toggle('on', x === b) }
