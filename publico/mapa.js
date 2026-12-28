@@ -148,8 +148,8 @@ function pintaFicha() {
   const i = conIndice(p), s = p.red === 'smability', d = ahora() - p.ultimo;
   const ext = [p.temperatura != null && `${TEMPERATURA}${Number(p.temperatura).toFixed(1)} °C`, p.humedad != null && `${GOTA}${Math.round(p.humedad)} %`, s && p.enLinea && p.bateria != null && `${PILA}Batería ${Math.min(100, Math.round(p.bateria))} %`].filter(Boolean);
   const act = $('ficha').contains(document.activeElement) && document.activeElement, arriba = $('ficha').scrollTop, corre = $('ficha').querySelector('.chips')?.scrollLeft || 0;
-  const foco = act && (act.dataset.serie ? `.chips [data-serie=${act.dataset.serie}]` : act.dataset.fila ? `[data-fila=${act.dataset.fila}]` : '.x');
-  $('ficha').innerHTML = `<div class="fh"><div><h2>${p.tipo === 'clima' ? 'Estación meteorológica CHAAK' : s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
+  const foco = act && (act.dataset.serie ? `.chips [data-serie=${act.dataset.serie}]` : act.dataset.fila ? `[data-fila=${act.dataset.fila}]` : act.classList.contains('co') ? '.co' : '.ce');
+  $('ficha').innerHTML = `<div class="fh"><div><h2>${p.tipo === 'clima' ? 'Estación meteorológica CHAAK' : s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x co" aria-label="Compartir">${ic('M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7')}</button><button class="x ce" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
   <div class="est"><i class="pt${p.enLinea ? ' on' : ''}"></i>${p.enLinea ? `En línea, dato de ${hace(d)}` : `Sin señal, último dato ${hace(d)}`}</div>
   ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600)} a ${hora(p.hora)}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${miles(p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.clima ? `<dl class="clm">${Object.entries(p.clima).filter(([k]) => CLIMA[k]).map(([k, v]) => `<div data-serie="${k}">${{ temperatura: TEMPERATURA, humedad: GOTA, viento: VIENTO, lluvia: LLUVIA, presion: PRESION, radiacion: SOL }[k]}<dt><button data-serie="${k}" data-fila="${k}" aria-label="Ver historial de ${CLIMA[k][0]}">${CLIMA[k][0]}</button></dt><dd>${conDecimales(k, v)} <small>${CLIMA[k][1]}</small></dd></div>`).join('')}</dl>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
   ${p.calibrar?.length ? `<p class="nota">Conviene calibrar ${p.calibrar.map(k => NOMBRE[k]).join(' y ')}: el valor puede salir alto.</p>` : ''}
@@ -173,9 +173,17 @@ function abreFicha(id) {
   if (p.enLinea) pideHistorial(p);
   history.replaceState(null, '', `?estacion=${encodeURIComponent(id)}`);
 }
+// En el celular abre el menú de compartir del sistema (WhatsApp, Telegram, etc.); donde no lo hay, copia el enlace.
+async function comparte(p) {
+  const url = `${location.origin}/?estacion=${encodeURIComponent(p.id)}`, text = conIndice(p) ? `Calidad del aire en ${p.nombre}: ${p.indice} ${numero(p)}, ${p.categoria}` : `${p.nombre} en la Red Smability`;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ title: 'Red Smability', text, url }).catch(() => {});
+  let t = 'Enlace copiado'; try { await navigator.clipboard.writeText(`${text}\n${url}`) } catch { t = url }
+  avisa(t); setTimeout(() => { if ($('aviso').textContent === t) avisa('') }, 4000);
+}
 function cierraFicha() { if (!est.sel) return; est.sel = null; $('ficha').hidden = true; pintaMarcas(); history.replaceState(null, '', location.pathname) }
 $('ficha').onclick = e => {
-  if (e.target.closest('.x')) return cierraFicha();
+  if (e.target.closest('.co')) return comparte(est.puntos.get(est.sel));
+  if (e.target.closest('.ce')) return cierraFicha();
   const b = e.target.closest('[data-serie]'); if (!b) return;
   est.serie = b.dataset.serie; pintaFicha();
   const c = $('ficha').querySelector('.chips'), m = c?.querySelector('[aria-pressed=true]');
@@ -216,6 +224,7 @@ async function carga() {
 setInterval(() => { if (!document.hidden) carga() }, REFRESCO);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - ultima > REFRESCO) carga() });
 iniciaMapa();
-const pedida = new URLSearchParams(location.search).get('estacion');
-carga().then(() => { const p = est.puntos.get(pedida); if (p) { if (p.lat != null) { mapa?.jumpTo({ center: [p.lon, p.lat], zoom: 13 }); marcaCiudad(null) } abreFicha(p.id) } });
+// ?station= es la forma de los enlaces compartidos desde la versión anterior: traen el nombre, sin acentos.
+const Q = new URLSearchParams(location.search), pedida = Q.get('estacion') || Q.get('station'), liso = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+carga().then(() => { const p = pedida && (est.puntos.get(pedida) || [...est.puntos.values()].find(p => liso(p.nombre) === liso(pedida))); if (p) { if (p.lat != null) { mapa?.jumpTo({ center: [p.lon, p.lat], zoom: 13 }); marcaCiudad(null) } abreFicha(p.id) } });
 })();
