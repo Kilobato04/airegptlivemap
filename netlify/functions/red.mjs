@@ -1,9 +1,9 @@
 // GET /api/red: todos los equipos Smability y estaciones oficiales, con su índice.
 import { smaa, chaak, aire, json } from '../lib/apis.mjs';
-import { esSmaa, esChaak } from '../lib/registro.mjs';
+import { esSmaa, esChaak, visible } from '../lib/registro.mjs';
 import { PERDIDO, enLinea, sinDatos, sinSenal } from '../lib/equipos.mjs';
 import * as clima from '../lib/chaak.mjs';
-import { estacion } from '../lib/oficiales.mjs';
+import { estacion, legacy } from '../lib/oficiales.mjs';
 
 async function equipos(ahora) {
   const cola = ((await smaa({ action: 'devices' })).devices || []).filter(x => esSmaa(x.deviceID)), salida = [];
@@ -28,14 +28,17 @@ async function estacionesClima(ahora) {
   }));
   return { fallas, lista };
 }
-// Los SMAA que también trae esta API se descartan: su posición está vieja y ya vienen de la otra.
-const oficiales = async () => ((await aire('current')).stations || []).filter(s => s.device_type === 'reference').map(estacion).filter(Boolean);
+// Los SMAA que también trae esta API se descartan: su posición está vieja y ya vienen de la otra. Los demás equipos propios son legacy.
+async function redAire() {
+  const L = (await aire('current')).stations || [], propio = s => s.device_type !== 'reference';
+  return { oficial: L.filter(s => !propio(s)).map(estacion).filter(Boolean), legacy: L.filter(s => propio(s) && !/^(SMAA|WS)_/.test(s.station_id) && visible(s.station_id)).map(legacy).filter(Boolean) };
+}
 
 export default async () => {
-  const ahora = Math.floor(Date.now() / 1000), [s, c, o] = await Promise.allSettled([equipos(ahora), estacionesClima(ahora), oficiales()]);
+  const ahora = Math.floor(Date.now() / 1000), [s, c, o] = await Promise.allSettled([equipos(ahora), estacionesClima(ahora), redAire()]);
   for (const r of [s, c, o]) if (r.status === 'rejected') console.error(r.reason?.message);
   const bien = s.status === 'fulfilled' && !s.value.fallas && c.status === 'fulfilled' && !c.value.fallas && o.status === 'fulfilled';
-  const cuerpo = { ahora, smability: s.value ? [...s.value.lista, ...c.value?.lista ?? []] : null, oficial: o.value ?? null, incompleto: !bien };
+  const cuerpo = { ahora, smability: s.value ? [...s.value.lista, ...c.value?.lista ?? [], ...o.value?.legacy ?? []] : null, oficial: o.value?.oficial ?? null, incompleto: !bien };
   if (!cuerpo.smability && !cuerpo.oficial) return json(502, { error: 'Los servicios de datos no respondieron.' });
   return json(200, cuerpo, bien ? 60 : 15);
 };

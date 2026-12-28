@@ -1,7 +1,7 @@
 // node --test pruebas/red.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { indice, estacion, historial, epoca } from '../netlify/lib/oficiales.mjs';
+import { indice, estacion, legacy, historial, epoca } from '../netlify/lib/oficiales.mjs';
 import { enLinea, sinSenal, historial as historialEquipo } from '../netlify/lib/equipos.mjs';
 import { historial as historialChaak } from '../netlify/lib/chaak.mjs';
 import { zonaDe } from '../netlify/lib/registro.mjs';
@@ -55,6 +55,11 @@ test('CHAAK: promedia por hora entre páginas y no repite lecturas', async () =>
   const cierre = Math.floor(ahora / 3600) * 3600, L = Array.from({ length: 48 * 60 }, (_, i) => ({ timestamp: cierre - 60 * (i + 1), temperature: i < 60 ? 20 : -1, wind_speed: 1 }));
   let n = 0; const h = await historialChaak(async antes => { n++; return { data: L.filter(f => f.timestamp < antes).slice(0, 1000) } }, ahora);
   assert.equal(n, 3); assert.equal(h.series.temperatura.length, 48); assert.equal(h.series.temperatura.every(Boolean), true); assert.deepEqual([h.series.temperatura[47][0], h.series.temperatura[0][0]], [20, -1]); assert.equal(h.series.lluvia, undefined);
+});
+test('legacy: sale con su etiqueta solo si reporta', () => {
+  const s = { station_id: 'CN2', station_name: 'CENTRUS 2', latitude: '19.39', longitude: '-99.17', device_type: 'smability', reading_status: 'current', reading_time_UTC6: '2026-12-28 15:00', pollutants: { o3: { avg_1h: { value: 70 } } } };
+  const p = legacy(s); assert.deepEqual([p.red, p.legacy, p.lugar, p.max], ['smability', true, 'Ciudad de México', 'o3']);
+  assert.equal(legacy({ ...s, reading_status: 'stale' }), null);
 });
 test('salen todos los SMAA y CHAAK, también los apagados; lo demás no se consulta', async () => {
   process.env.SMAA_API_URL = 'https://a.prueba'; process.env.AIRE_API_URL = 'https://b.prueba'; process.env.CHAAK_API_URL = 'https://c.prueba';

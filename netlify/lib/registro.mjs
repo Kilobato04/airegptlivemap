@@ -1,8 +1,9 @@
 // Equipos Smability del mapa. Salen todos los SMAA y CHAAK de sus API, también los nuevos. Para quitar uno, agrega su número a OCULTOS:
 // deja de aparecer en el mapa y en su historial.
 export const OCULTOS = [];
-export const esSmaa = id => /^SMAA_\d+$/.test(id) && !OCULTOS.includes(id);
-export const esChaak = id => /^WS_\d+$/.test(id) && !OCULTOS.includes(id);
+export const visible = id => !OCULTOS.includes(id);
+export const esSmaa = id => /^SMAA_\d+$/.test(id) && visible(id);
+export const esChaak = id => /^WS_\d+$/.test(id) && visible(id);
 
 // Igual que ZONAS del visor (smaa-movil, netlify/lib/registro.mjs). `indice` es el que usa el visor en cada ciudad:
 // 'mx', IAS de la NOM-172-SEMARNAT-2023; 'epa', AQI de la EPA.

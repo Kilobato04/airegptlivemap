@@ -2,6 +2,7 @@
 // PM10 con los límites de PM2.5 y sale más alto; aquí se calcula con la misma tabla que el visor.
 import N from './smaa-ias.js';
 import IASFIJO from './visor/ias.js';
+import { zonaDe } from './registro.mjs';
 import { armar } from './series.mjs';
 
 const VENTANA = { ...IASFIJO.VENTANA, so2: 'Promedio de 1 h' };
@@ -32,6 +33,12 @@ export function estacion(s) {
     enLinea: !!r, ultimo: epoca(s.last_reading_time_UTC6) ?? hora, indice: 'IAS', ...(r && { ...r, hora }),
     temperatura: s.meteorological?.temperature?.avg_1h?.value ?? null, humedad: s.meteorological?.relative_humidity?.avg_1h?.value ?? null
   };
+}
+
+// Equipos Smability de la plataforma anterior, que se están pasando a la API de equipos. Solo salen mientras reportan aquí.
+export function legacy(s) {
+  const p = estacion(s);
+  return p?.enLinea ? { ...p, red: 'smability', legacy: true, lugar: zonaDe(p.lat, p.lon)?.nombre || s.city || '' } : null;
 }
 
 // `respuestas`: { variable: [{ timestamp, value }] }. El servicio entrega 36 horas como máximo, y sus valores ya son los
