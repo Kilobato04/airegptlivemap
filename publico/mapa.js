@@ -55,7 +55,7 @@ function avisa(t) { $('aviso').textContent = t || ''; $('aviso').hidden = !t }
 
 function pintaMarcas() {
   if (!mapa) return;
-  for (const [id, m] of est.marcas) if (!est.puntos.has(id)) { m.remove(); est.marcas.delete(id) }
+  for (const [id, m] of est.marcas) if (est.puntos.get(id)?.lat == null) { m.remove(); est.marcas.delete(id) }
   for (const p of est.puntos.values()) {
     if (p.lat == null) continue;
     let m = est.marcas.get(p.id);
@@ -95,12 +95,13 @@ function separa() {
 
 /* ---------- lista de equipos ---------- */
 function pintaLista() {
-  const L = [...est.puntos.values()].filter(p => p.red === 'smability'), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
+  // Sin coordenadas en la API no hay dónde dibujarlo: va en la nota, y pasa solo al mapa y a la lista en cuanto la API las traiga.
+  const T = [...est.puntos.values()].filter(p => p.red === 'smability'), L = T.filter(p => p.lat != null), sin = T.filter(p => p.lat == null), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
   $('cuenta').innerHTML = L.length ? `<i class="pt on"></i>${on.length} en línea<i class="pt"></i>${off.length} sin señal` : 'Sin datos';
-  const it = p => `<button class="it" data-id="${esc(p.id)}"${p.lat == null ? ' disabled' : ''}>${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}</b><small>${esc([p.lugar || (p.falla ? 'No respondió' : p.lat == null ? 'Sin ubicación guardada' : ''), p.enLinea ? p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
+  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}</b><small>${esc([p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
   const g = (t, a) => a.length ? `<h2>${t} (${a.length})</h2>${a.map(it).join('')}` : '';
   const foco = document.activeElement?.closest?.('#lista .it')?.dataset.id;
-  $('lista').innerHTML = g('En línea', on) + g('Sin señal', off) || '<p class="gris">No se pudo cargar la lista de equipos.</p>';
+  $('lista').innerHTML = g('En línea', on) + g('Sin señal', off) + (sin.length ? `<div class="ubicar"><h2>Por ubicar (${sin.length})</h2><ul>${sin.map(p => `<li><i class="pt${p.enLinea ? ' on' : ''}"></i><b>${esc(p.nombre)}</b><span>${p.enLinea ? 'en línea' : p.falla ? 'no respondió' : `último dato ${hace(ahora() - p.ultimo)}`}</span></li>`).join('')}</ul><p>Aparecerán en el mapa en cuanto la API traiga sus coordenadas.</p></div>` : '') || '<p class="gris">No se pudo cargar la lista de equipos.</p>';
   if (foco) $('lista').querySelector(`[data-id="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
 }
 function abreLista(v) { $('lista').hidden = !v; $('bred').setAttribute('aria-expanded', v) }
@@ -204,7 +205,7 @@ async function carga() {
     // Si una de las dos redes no respondió, se queda lo último que se vio de ella.
     for (const red of ['smability', 'oficial']) if (d[red]) {
       const antes = new Map(est.puntos);
-      for (const [id, p] of antes) if (p.red === red) est.puntos.delete(id);
+      for (const [id, p] of antes) if (p.red === red && !(d.incompleto && p.tipo === 'clima')) est.puntos.delete(id);
       for (const p of d[red]) { const a = p.falla && antes.get(p.id); est.puntos.set(p.id, a ? { ...a, enLinea: p.enLinea, ultimo: p.ultimo, bateria: p.bateria } : p) }
     }
     ultima = Date.now(); if (mapa) avisa(!d.smability ? 'Los equipos Smability no respondieron. Se reintenta en un minuto.' : !d.oficial ? 'La red oficial no respondió. Se reintenta en un minuto.' : '');

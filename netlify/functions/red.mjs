@@ -35,7 +35,7 @@ export default async () => {
   const ahora = Math.floor(Date.now() / 1000), [s, c, o] = await Promise.allSettled([equipos(ahora), estacionesClima(ahora), oficiales()]);
   for (const r of [s, c, o]) if (r.status === 'rejected') console.error(r.reason?.message);
   const bien = s.status === 'fulfilled' && !s.value.fallas && c.status === 'fulfilled' && !c.value.fallas && o.status === 'fulfilled';
-  const cuerpo = { ahora, smability: s.value || c.value ? [...s.value?.lista ?? [], ...c.value?.lista ?? []] : null, oficial: o.value ?? null, incompleto: !bien };
+  const cuerpo = { ahora, smability: s.value ? [...s.value.lista, ...c.value?.lista ?? []] : null, oficial: o.value ?? null, incompleto: !bien };
   if (!cuerpo.smability && !cuerpo.oficial) return json(502, { error: 'Los servicios de datos no respondieron.' });
   return json(200, cuerpo, bien ? 60 : 15);
 };
