@@ -70,6 +70,28 @@ function ponFondo(k, guarda = true) {
 }
 function pintaFondos() { for (const b of document.querySelectorAll('[data-fondo]')) b.setAttribute('aria-checked', b.dataset.fondo === fondo) }
 function abreFondos(v) { const m = $('fondos'); if (!m) return; m.hidden = !v; $('bfondo').setAttribute('aria-expanded', v) }
+// Lo que muestran los marcadores: el índice o el clima medido en cada punto. Mismos colores que map.airegpt.ai (getTempColor y getHumidityColor).
+const DATOS = {
+  indice: { t: 'Índice del aire' },
+  temperatura: { t: 'Temperatura', u: '°', tit: 'Temperatura, °C', m: [5, 10, 15, 20, 25, 30, 35], c: ['#1e3a8a', '#3b82f6', '#2dd4bf', '#facc15', '#f97316', '#ef4444', '#7f1d1d'], nota: 'Los SMAA suelen marcar más' },
+  humedad: { t: 'Humedad', u: '%', tit: 'Humedad relativa, %', m: [20, 40, 60, 80, 100], c: ['#fef08a', '#bae6fd', '#38bdf8', '#2563eb', '#1e3a8a'], nota: 'Los SMAA suelen marcar menos' }
+};
+let dato = 'indice';
+const valorDe = p => { const v = p.enLinea && dato !== 'indice' ? p.clima ? p.clima[dato] : p[dato] : null; return v == null ? null : Number(v) };
+function tono(v) {
+  const { m, c } = DATOS[dato], x = Math.max(m[0], Math.min(m.at(-1), v)), i = Math.min(m.length - 2, Math.max(0, m.findLastIndex(q => q <= x))), f = (x - m[i]) / (m[i + 1] - m[i]);
+  const k = [1, 3, 5].map(j => { const [a, b] = [c[i], c[i + 1]].map(h => parseInt(h.slice(j, j + 2), 16)); return Math.round(a + (b - a) * f) });
+  return { fondo: `rgb(${k})`, claro: k[0] * .299 + k[1] * .587 + k[2] * .114 > 140 };
+}
+function ponDato(k) {
+  dato = k; est.cat.clear(); for (const b of document.querySelectorAll('[data-dato]')) b.setAttribute('aria-checked', b.dataset.dato === k);
+  filtra(); pintaClima();
+}
+function pintaClima() {
+  const D = DATOS[dato], e = $('leyclima'); $('leyenda').hidden = !!D.m; e.hidden = !D.m; if (!D.m) return;
+  const n = [...est.puntos.values()].filter(p => p.lat != null && est.ver[p.red] && valorDe(p) != null).length;
+  e.innerHTML = `<h2>${D.tit}</h2><div class="esc" style="background:linear-gradient(90deg,${D.c})"></div><div class="cor">${D.m.map(m => `<span>${m}</span>`).join('')}</div><p>${n ? `${n} ${n === 1 ? 'estación' : 'estaciones'}. ${D.nota}` : 'Sin lecturas por ahora'}</p>`;
+}
 // Capa de viento: la miden las estaciones oficiales. Su código se baja la primera vez que se enciende.
 let vientoOn = false, capaViento = null;
 const conViento = () => { const L = [...est.puntos.values()].filter(p => p.red === 'oficial' && p.viento && p.lat != null), h = Math.max(...L.map(p => p.viento.hora)); return L.filter(p => p.viento.hora === h && ahora() - h < 3 * 3600) };
@@ -87,8 +109,8 @@ function pintaViento() {
 const selectorFondo = {
   onAdd() {
     const d = document.createElement('div'); d.className = 'mapboxgl-ctrl mapboxgl-ctrl-group fon';
-    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div><small>Capa</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button></div>`;
-    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
+    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><div><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div></div><div class="es"><small>Estaciones</small><div role="radiogroup" aria-label="Dato de las estaciones">${Object.entries(DATOS).map(([k, d]) => `<button type="button" role="radio" data-dato="${k}" aria-checked="${k === dato}"><i></i>${d.t}</button>`).join('')}</div></div><div><small>Animación</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button></div></div>`;
+    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.dato) { ponDato(b.dataset.dato); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
     return this.d = d;
   }, onRemove() { this.d.remove() }
 };
@@ -129,13 +151,13 @@ function pintaMarcas() {
       m = new mapboxgl.Marker({ element: b }).setLngLat([p.lon, p.lat]).addTo(mapa); est.marcas.set(p.id, m);
     }
     m.setLngLat([p.lon, p.lat]);
-    const b = m.getElement(), i = conIndice(p), pon = { mk: 1, s: p.red === 'smability', o: p.red === 'oficial', off: !i && !p.clima, cl: !!p.clima, sel: est.sel === p.id };
+    const b = m.getElement(), v = valorDe(p), i = dato === 'indice' && conIndice(p), clima = dato === 'indice' && p.clima, pon = { mk: 1, s: p.red === 'smability', o: p.red === 'oficial', off: !i && !clima && v == null, cl: !!clima, dat: v != null, osc: v != null && !tono(v).claro, sel: est.sel === p.id };
     for (let n = 1; n < 7; n++) pon['n' + n] = i && p.nivel === n;
     // Mapbox pone sus propias clases en el elemento: solo se tocan las nuestras.
     for (const [c, v] of Object.entries(pon)) b.classList.toggle(c, !!v);
-    b.style.setProperty('--c', color(p.color)); b.hidden = !visible(p);
-    b.innerHTML = i ? numero(p) : p.clima ? grados(p) : p.enLinea ? '–' : SIN;
-    b.setAttribute('aria-label', `${p.nombre}: ${i ? `${p.indice} ${numero(p)}, ${p.categoria}` : p.clima ? `clima, ${grados(p)}` : p.enLinea ? 'sin índice' : 'sin señal'}`);
+    b.style.setProperty('--c', v != null ? tono(v).fondo : color(p.color)); b.hidden = !visible(p);
+    b.innerHTML = v != null ? Math.round(v) + DATOS[dato].u : i ? numero(p) : clima ? grados(p) : p.enLinea ? '–' : SIN;
+    b.setAttribute('aria-label', `${p.nombre}: ${v != null ? `${DATOS[dato].t} ${Math.round(v)}${DATOS[dato].u}` : dato !== 'indice' && p.enLinea ? `sin ${DATOS[dato].t.toLowerCase()}` : i ? `${p.indice} ${numero(p)}, ${p.categoria}` : p.clima ? `clima, ${grados(p)}` : p.enLinea ? 'sin índice' : 'sin señal'}`);
   }
   separa();
 }
@@ -146,7 +168,7 @@ const NUMERO = 11;
 function separa() {
   if (!mapa) return;
   const z = mapa.getZoom();
-  for (const p of est.puntos.values()) est.marcas.get(p.id)?.getElement().classList.toggle('pto', z < NUMERO && est.sel !== p.id);
+  for (const p of est.puntos.values()) est.marcas.get(p.id)?.getElement().classList.toggle('pto', z < NUMERO && est.sel !== p.id && valorDe(p) == null);
   const L = [...est.puntos.values()].filter(p => est.marcas.has(p.id) && visible(p)), puestos = [];
   const lugar = p => { const q = mapa.project([p.lon, p.lat]); return { x: q.x, y: q.y, r: est.marcas.get(p.id).getElement().offsetWidth / 2 + (p.red === 'oficial' ? 0 : 2) } };
   const pon = (p, otros) => {
@@ -156,15 +178,16 @@ function separa() {
     puestos.push({ x: q.x + d[0], y: q.y + d[1], r: q.r }); est.marcas.get(p.id).setOffset(d);
   };
   const propios = L.filter(p => p.red === 'smability').sort((a, b) => a.id.localeCompare(b.id));
-  for (const p of propios.filter(p => p.enLinea)) pon(p, puestos);
-  const oficiales = L.filter(p => p.red === 'oficial').map(lugar);
+  const O = L.filter(p => p.red === 'oficial'), oficiales = O.map(lugar), conDato = O.filter(p => valorDe(p) != null).map(lugar);
+  // Con temperatura o humedad todos llevan número: los propios tampoco tapan a los oficiales que traen dato.
+  for (const p of propios.filter(p => p.enLinea)) pon(p, [...puestos, ...conDato]);
   for (const p of propios.filter(p => !p.enLinea)) pon(p, [...puestos, ...oficiales]);
 }
 
 // Resumen al pasar el ratón. En pantallas táctiles no aparece: tocar abre la ficha.
 function pista(id) {
   const p = id && est.puntos.get(id), e = $('pista'); if (!p) { e.hidden = true; return }
-  const i = conIndice(p), t = i ? [`<b class="pv" style="--c:${color(p.color)}"></b>${esc(p.indice)} ${numero(p)}, ${esc(p.categoria)}`, `${hora(p.hora - 3600)} a ${hora(p.hora)}`]
+  const v = valorDe(p), i = conIndice(p), t = v != null ? [`<b class="pv" style="--c:${tono(v).fondo}"></b>${DATOS[dato].t} ${v.toFixed(dato === 'temperatura' ? 1 : 0)} ${CLIMA[dato][1]}`, p.clima ? hace(ahora() - p.ultimo).replace('hace', 'Dato de hace') : `${hora(p.hora - 3600)} a ${hora(p.hora)}`] : dato !== 'indice' && p.enLinea ? [`No reporta ${DATOS[dato].t.toLowerCase()}`, ''] : i ? [`<b class="pv" style="--c:${color(p.color)}"></b>${esc(p.indice)} ${numero(p)}, ${esc(p.categoria)}`, `${hora(p.hora - 3600)} a ${hora(p.hora)}`]
     : p.clima ? [`${grados(p)}C, clima`, hace(ahora() - p.ultimo).replace('hace', 'Dato de hace')] : p.enLinea ? ['En línea', 'Sin horas completas'] : ['Sin señal', `Último dato ${hace(ahora() - p.ultimo)}`];
   e.innerHTML = `<strong>${esc(p.nombre)}</strong><span>${t[0]}</span><small>${t[1]}</small>`; e.hidden = false;
   const q = est.marcas.get(id).getElement().getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight, x = Math.max(8, Math.min(innerWidth - w - 8, q.x + q.width / 2 - w / 2)), arriba = q.y - h - 10;
@@ -349,7 +372,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { abreFondos(false); 
 /* ---------- controles ---------- */
 function marcaCiudad(b) { for (const x of $('ciudades').children) x.classList.toggle('on', x === b) }
 $('ciudades').onclick = e => { const b = e.target.closest('button'); if (!b) return; const [lon, lat, z] = b.dataset.c.split(',').map(Number); cierraFicha(); marcaCiudad(b); mapa?.flyTo({ center: [lon, lat], zoom: innerWidth < 821 ? z - .7 : z, duration: 1200 }) };
-function capa(red, v) { est.ver[red] = v; pintaEscala(); document.querySelector(`[data-red="${red}"]`).setAttribute('aria-pressed', v); if (!v && est.puntos.get(est.sel)?.red === red) cierraFicha(); pintaMarcas() }
+function capa(red, v) { est.ver[red] = v; pintaEscala(); pintaClima(); document.querySelector(`[data-red="${red}"]`).setAttribute('aria-pressed', v); if (!v && est.puntos.get(est.sel)?.red === red) cierraFicha(); pintaMarcas() }
 $('capas').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.red) return capa(b.dataset.red, !est.ver[b.dataset.red]); est.soloOn = !est.soloOn; b.setAttribute('aria-pressed', est.soloOn); filtra() };
 
 /* ---------- datos ---------- */
@@ -366,7 +389,7 @@ async function carga() {
     }
     ultima = Date.now(); if (mapa) avisa(!d.smability ? 'Los equipos Smability no respondieron. Se reintenta en un minuto.' : !d.oficial ? 'La red oficial no respondió. Se reintenta en un minuto.' : '');
   } catch { avisa(est.puntos.size ? 'No se pudo actualizar. Se reintenta en un minuto.' : 'No se pudieron cargar los datos. Se reintenta en un minuto.') }
-  pidiendo = false; pista(null); filtra(); if (vientoOn) pintaViento();
+  pidiendo = false; pista(null); filtra(); pintaClima(); if (vientoOn) pintaViento();
   if (est.comp && !est.puntos.get(est.comp)?.enLinea) est.comp = null;
   repinta(); for (const id of [est.sel, est.comp]) { const p = est.puntos.get(id); if (p?.enLinea) pideHistorial(p) }
 }
