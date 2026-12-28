@@ -6,12 +6,13 @@ export const esSmaa = id => /^SMAA_\d+$/.test(id) && visible(id);
 export const esChaak = id => /^WS_\d+$/.test(id) && visible(id);
 
 // Igual que ZONAS del visor (smaa-movil, netlify/lib/registro.mjs). `indice` es el que usa el visor en cada ciudad:
-// 'mx', IAS de la NOM-172-SEMARNAT-2023; 'epa', AQI de la EPA.
+// 'mx', IAS de la NOM-172-SEMARNAT-2023; 'epa', AQI de la EPA. `declinacion` (grados, este positivo; WMM, diciembre de 2026) corrige la
+// dirección del viento; una ciudad sin ella no muestra la rosa de los vientos.
 export const ZONAS = [
-  { nombre: 'Ciudad de México', lat: 19.4113, lon: -99.1686, radio: 100, indice: 'mx' },
+  { nombre: 'Ciudad de México', lat: 19.4113, lon: -99.1686, radio: 100, indice: 'mx', declinacion: 3.9 },
   { nombre: 'Guadalajara', lat: 20.6767, lon: -103.3475, radio: 100, indice: 'mx' },
   { nombre: 'Ciudad de Guatemala', lat: 14.6133, lon: -90.5353, radio: 100, indice: 'epa' },
-  { nombre: 'Colombia', lat: 2.9534, lon: -76.6964, radio: 100, indice: 'epa' }
+  { nombre: 'Colombia', lat: 2.9534, lon: -76.6964, radio: 100, indice: 'epa', declinacion: -6.8 }
 ];
 
 // Equipos con un índice propio en el visor (SITIOS de smaa-movil), distinto al de la ciudad donde están: SMAA_017 va a Colombia y
