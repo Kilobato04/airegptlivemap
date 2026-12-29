@@ -6,11 +6,13 @@ const ESCALA = [['#00E400', 'Buena', '0 a 50'], ['#FFFF00', 'Aceptable', '51 a 1
 const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, SIN = ic('M4 4l16 16M5 12a10 10 0 0 1 4-2.500M15 9.700a10 10 0 0 1 4 2.300M8.500 15.500a5 5 0 0 1 7 0M12 19v.1');
 // Lo que llega de las APIs se escribe como texto, nunca como HTML.
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), color = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#64748b';
-const miles = v => Math.round(v).toLocaleString('es-MX'), hora = t => new Date(t * 1000).toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const miles = v => Math.round(v).toLocaleString('es-MX'), CENTRO = 'America/Mexico_City', hora = (t, tz = CENTRO) => new Date(t * 1000).toLocaleTimeString('es-MX', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const hace = s => { s = Math.max(0, s); const f = (n, a, b) => `hace ${n} ${n === 1 ? a : b}`; return s < 90 ? 'hace un momento' : s < 5400 ? `hace ${Math.round(s / 60)} min` : s < 129600 ? `hace ${Math.round(s / 3600)} h` : f(Math.round(s / 86400), 'día', 'días') };
 const ahora = () => Date.now() / 1000, conIndice = p => p.enLinea && p.nivel;
 const CLIMA = { temperatura: ['Temperatura', '°C'], humedad: ['Humedad', '%'], viento: ['Viento', 'm/s'], lluvia: ['Lluvia', 'mm/h'], presion: ['Presión', 'hPa'], radiacion: ['Radiación solar', 'W/m²'] }, DECIMALES = { temperatura: 1, viento: 1, lluvia: 1, nh3: 1, ch4: 2 };
 const conDecimales = (k, v) => DECIMALES[k] ? v.toFixed(DECIMALES[k]) : miles(v), grados = p => p.clima?.temperatura != null ? `${Math.round(p.clima.temperatura)}°` : '–';
+// El AQI toma el PM2.5 con un decimal.
+const cantidad = (p, k, v) => p?.indice === 'AQI' && k === 'pm25' ? v.toFixed(1) : conDecimales(k, v);
 const numero = p => p.n == null ? '+200' : p.n;
 
 const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, soloOn: false, cat: new Set(), lista: 'smability', busca: '', comp: null, sel: null, serie: 'indice', sobre: null, hist: new Map() };
@@ -23,12 +25,14 @@ const categoria = p => conIndice(p) ? Math.min(5, p.nivel) : 0;
 // Lo que dejan ver los filtros. El seleccionado siempre se ve.
 const pasa = p => (!est.soloOn || p.enLinea) && (!est.cat.size || est.cat.has(categoria(p)));
 const visible = p => p.lat != null && (est.sel === p.id || est.ver[p.red] && pasa(p));
+// Dónde se usa cada índice, según los equipos que lo reportan ahora. Uno fuera de las ciudades conocidas va con su nombre.
+const lugares = x => [...new Set([...est.puntos.values()].filter(p => conIndice(p) && p.lat != null && p.indice === x).map(p => x === 'IAS' && p.lugar ? 'México' : esc(p.lugar.replace('Ciudad de ', '') || p.nombre)))].join(' y ');
 function pintaEscala() {
   for (const b of $('leyenda').querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', est.cat.has(+b.dataset.cat));
   $('leyenda').classList.toggle('filtra', est.cat.size > 0);
   const n = [...est.puntos.values()].filter(p => p.lat != null && est.ver[p.red] && pasa(p)).length;
   const t = est.cat.size ? `${n} ${n === 1 ? 'estación' : 'estaciones'} en ${ESCALA.filter((_, i) => est.cat.has(i + 1)).map(e => e[1].replace('Extremadamente mala', 'Extrema')).join(' y ')} <button data-todas>Ver todas</button>` 
-    : `IAS en México, AQI en ${['Guatemala', ...[...est.puntos.values()].filter(p => conIndice(p) && p.indice === 'AQI' && !/Guatemala/.test(p.lugar)).map(p => esc(p.nombre))].join(' y ')}`;
+    : ['IAS', 'AQI'].map(x => [x, lugares(x)]).filter(([, l]) => l).map(([x, l]) => `${x} en ${l}`).join(', ');
   if ($('pie').innerHTML !== t) $('pie').innerHTML = t;
 }
 $('leyenda').onclick = e => {
@@ -225,7 +229,7 @@ function separa() {
 // Resumen al pasar el ratón. En pantallas táctiles no aparece: tocar abre la ficha.
 function pista(id) {
   const p = id && est.puntos.get(id), e = $('pista'); if (!p) { e.hidden = true; return }
-  const v = valorDe(p), i = conIndice(p), t = v != null ? [`<b class="pv" style="--c:${tono(v).fondo}"></b>${DATOS[dato].t} ${v.toFixed(dato === 'temperatura' ? 1 : 0)} ${CLIMA[dato][1]}`, p.clima ? hace(ahora() - p.ultimo).replace('hace', 'Dato de hace') : `${hora(p.hora - 3600)} a ${hora(p.hora)}${difiere(p, dato) ? `<br>${textoDif(dato, difiere(p, dato))} que la red oficial cercana` : ''}`] : dato !== 'indice' && p.enLinea ? [`No reporta ${DATOS[dato].t.toLowerCase()}`, ''] : i ? [`<b class="pv" style="--c:${color(p.color)}"></b>${esc(p.indice)} ${numero(p)}, ${esc(p.categoria)}`, `${hora(p.hora - 3600)} a ${hora(p.hora)}`]
+  const v = valorDe(p), i = conIndice(p), t = v != null ? [`<b class="pv" style="--c:${tono(v).fondo}"></b>${DATOS[dato].t} ${v.toFixed(dato === 'temperatura' ? 1 : 0)} ${CLIMA[dato][1]}`, p.clima ? hace(ahora() - p.ultimo).replace('hace', 'Dato de hace') : `${hora(p.hora - 3600, p.tz)} a ${hora(p.hora, p.tz)}${difiere(p, dato) ? `<br>${textoDif(dato, difiere(p, dato))} que la red oficial cercana` : ''}`] : dato !== 'indice' && p.enLinea ? [`No reporta ${DATOS[dato].t.toLowerCase()}`, ''] : i ? [`<b class="pv" style="--c:${color(p.color)}"></b>${esc(p.indice)} ${numero(p)}, ${esc(p.categoria)}`, `${hora(p.hora - 3600, p.tz)} a ${hora(p.hora, p.tz)}`]
     : p.clima ? [`${grados(p)}C, clima`, hace(ahora() - p.ultimo).replace('hace', 'Dato de hace')] : p.enLinea ? ['En línea', 'Sin horas completas'] : ['Sin señal', `Último dato ${hace(ahora() - p.ultimo)}`];
   e.innerHTML = `<strong>${esc(p.nombre)}</strong><span>${t[0]}</span><small>${t[1]}</small>`; e.hidden = false;
   const q = est.marcas.get(id).getElement().getBoundingClientRect(), w = e.offsetWidth, h = e.offsetHeight, x = Math.max(8, Math.min(innerWidth - w - 8, q.x + q.width / 2 - w / 2)), arriba = q.y - h - 10;
@@ -239,7 +243,7 @@ const plano = t => String(t || '').normalize('NFD').replace(/[\p{M}\s_-]+/gu, ''
 function pintaLista() {
   // Sin coordenadas en la API no hay dónde dibujarlo: va en la nota, y pasa solo al mapa y a la lista en cuanto la API las traiga.
   const de = red => [...est.puntos.values()].filter(p => p.red === red), T = de('smability'), L = T.filter(p => p.lat != null), sin = T.filter(p => p.lat == null), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
-  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${cayo(p) ? `a las ${hora(p.ultimo)}, ` : ''}${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
+  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${cayo(p) ? `a las ${hora(p.ultimo, p.tz)}, ` : ''}${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
   // Red oficial: primero la que marca el índice más alto; sin número es Extremadamente mala.
   const O = de('oficial'), oOn = O.filter(p => p.enLinea).sort((a, b) => (b.n ?? 999) - (a.n ?? 999) || a.nombre.localeCompare(b.nombre)), oOff = O.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
   // El resumen suma las dos redes; cada pestaña lleva su propia cuenta.
@@ -296,8 +300,8 @@ function rosa(p) {
 // Historial por hora: una serie a la vez, con su valor al tocar o recorrer las barras.
 const SERIES = { indice: '', pm25: 'PM2.5', pm10: 'PM10', o3: 'O₃', no2: 'NO₂', so2: 'SO₂', co: 'CO', h2s: 'H₂S', nh3: 'NH₃', ch4: 'CH₄', temperatura: 'Temp.', humedad: 'Humedad', viento: 'Viento', lluvia: 'Lluvia', presion: 'Presión', radiacion: 'Radiación' };
 const uni = k => k === 'indice' ? '' : CLIMA[k]?.[1] || unidad(k);
-const cifra = (k, q) => k === 'indice' ? numero({ n: q[0] }) : conDecimales(k, q[0]);
-const dia = t => new Date(t * 1000).toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', weekday: 'short', day: 'numeric' });
+const cifra = (k, q) => k === 'indice' ? numero({ n: q[0] }) : cantidad(est.puntos.get(est.sel), k, q[0]);
+const dia = (t, tz = CENTRO) => new Date(t * 1000).toLocaleDateString('es-MX', { timeZone: tz, weekday: 'short', day: 'numeric' });
 function serieActual() { const H = est.hist.get(est.sel), S = H && H.series; return S && { H, k: S[est.serie] ? est.serie : S.indice ? 'indice' : Object.keys(SERIES).find(x => S[x]), S } }
 // Comparación: la misma variable de otra estación en línea, hora por hora, sobre la misma gráfica.
 const km = (a, b) => { const R = Math.PI / 180, x = Math.sin((b.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lon - a.lon) * R / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)) };
@@ -318,8 +322,8 @@ function topeDe(v) { // siguiente número redondo para el eje
 }
 function lectura() {
   const a = serieActual(); if (!a) return; const { H, k, S } = a, V = S[k], ult = V ? V.findLastIndex(Boolean) : -1; if (!V) return;
-  const i = est.sobre != null && est.sobre < V.length ? est.sobre : ult, q = V[i], t = H.fin - (V.length - 1 - i) * 3600;
-  if (V) $('lec').innerHTML = `<b>${q ? `${cifra(k, q)} <small>${uni(k) || esc(est.puntos.get(est.sel).indice)}</small>` : 'Sin dato'}</b><span>${dia(t - 3600)}, ${hora(t - 3600)} a ${hora(t)}</span>`;
+  const i = est.sobre != null && est.sobre < V.length ? est.sobre : ult, q = V[i], t = H.fin - (V.length - 1 - i) * 3600, z = est.puntos.get(est.sel).tz;
+  if (V) $('lec').innerHTML = `<b>${q ? `${cifra(k, q)} <small>${uni(k) || esc(est.puntos.get(est.sel).indice)}</small>` : 'Sin dato'}</b><span>${dia(t - 3600, z)}, ${hora(t - 3600, z)} a ${hora(t, z)}</span>`;
   const W = comparada(H, k, V.length), e = $('cmpl');
   if (e && W) {
     const p = est.puntos.get(est.sel), c = est.puntos.get(est.comp), w = W[i], j = V.map((a, x) => a && W[x] && a[0] != null && W[x][0] != null ? a[0] - W[x][0] : null).filter(x => x != null), m = j.reduce((a, b) => a + b, 0) / j.length, u = uni(k) || p.indice, du = uni(k) || 'puntos', f = conDecimales(k, Math.abs(m));
@@ -327,22 +331,42 @@ function lectura() {
   }
   [...$('ficha').querySelectorAll('.ba i')].forEach((e, j) => e.classList.toggle('sob', j === i));
 }
+const categoriaDe = (E, v) => E.find(e => e[3] == null || v <= e[3]);
+const cantidadLimite = v => v % 1 ? v.toFixed(1) : miles(v);
+// Una línea que cambia de color justo donde cruza el límite de cada categoría. Donde falta una hora se corta, sin inventar el tramo;
+// una hora aislada queda como un punto. Cada color es un trazo.
+function tramos(V, E, y) {
+  const C = (E || []).map(e => e[3]).filter(c => c != null), D = {}, tono = v => E ? color(categoriaDe(E, v)[1]) : 'var(--acc)';
+  const pon = (v, d) => { const c = tono(v); D[c] = (D[c] || '') + d };
+  V.forEach((q, i) => {
+    if (!q) return; const b = q[0], a = V[i - 1]?.[0];
+    if (a == null) { if (!V[i + 1]) pon(b, `M${i + .5} ${y(b).toFixed(1)}h.01`); return }
+    const p = [a, ...C.filter(c => (a - c) * (b - c) < 0).sort((m, n) => (m - n) * (b - a)), b], x = v => (i - .5 + (v - a) / (b - a)).toFixed(2);
+    for (let j = 1; j < p.length; j++) pon((p[j - 1] + p[j]) / 2, `M${j === 1 ? i - .5 : x(p[j - 1])} ${y(p[j - 1]).toFixed(1)}L${j === p.length - 1 ? i + .5 : x(p[j])} ${y(p[j]).toFixed(1)}`);
+  });
+  return Object.entries(D).map(([c, d]) => `<path style="stroke:${c}" d="${d}"/>`).join('');
+}
 function barras(p) {
   const H = est.hist.get(p.id), a = H && H.series ? serieActual() : null;
   if (H === 'error') return '<p class="esp">No se pudo cargar el historial. Se reintenta en un minuto.</p>';
   if (!a) return '<p class="esp">Cargando historial</p>';
   const { k, S } = a, V = S[k]; if (!V) return '<p class="esp">Sin horas completas en este periodo.</p>';
-  // La presión cambia muy poco: su eje no empieza en 0.
-  const W = comparada(H, k, V.length), alto = q => q[0] ?? 250, vs = [...V, ...W || []].filter(Boolean).map(alto), piso = k === 'presion' ? Math.floor(Math.min(...vs) / 5) * 5 - 5 : 0, top = k === 'presion' ? Math.ceil(Math.max(...vs) / 5) * 5 + 5 : k === 'indice' ? Math.max(50, Math.ceil(Math.max(...vs) / 50) * 50) : topeDe(vs), t0 = H.fin - V.length * 3600;
+  // La presión cambia muy poco y la temperatura puede bajar de 0: su eje no empieza en 0.
+  const W = comparada(H, k, V.length), alto = q => q[0] ?? 250, vs = [...V, ...W || []].filter(Boolean).map(alto), libre = k === 'presion' ? 5 : k === 'temperatura' ? 0 : null, piso = libre != null ? Math.floor(Math.min(...vs) / 5) * 5 - libre : 0, top = libre != null ? Math.max(piso + 5, Math.ceil(Math.max(...vs) / 5) * 5 + libre) : k === 'indice' ? Math.max(50, Math.ceil(Math.max(...vs) / 50) * 50) : topeDe(vs), t0 = H.fin - V.length * 3600;
   const v = (p.valores || []).find(q => q.k === k), nota = v ? v.ventana + ', por hora' : k === 'indice' ? 'Índice por hora' : 'Promedio por hora';
   // Donde falta una hora la línea se corta; una hora aislada queda como un punto.
   const y = q => (100 - Math.max(0, (alto(q) - piso) / (top - piso) * 100)).toFixed(1), linea = W && W.map((q, i) => q ? `${W[i - 1] ? 'L' : 'M'}${i + .5} ${y(q)}${!W[i - 1] && !W[i + 1] ? 'h.01' : ''}` : '').join('');
+  // Barras solo para el índice; lo demás va en línea, con el color de la categoría en cada tramo.
+  const enLinea = k !== 'indice', E = H.escalas?.[k], Y = v => (v - piso) / (top - piso) * 100;
+  const limites = E ? E.slice(0, E.findLastIndex(e => vs.some(v => e === categoriaDe(E, v))) + 1) : [];
+  const trazo = enLinea ? `${(E || []).filter(e => e[3] < top && e[2] != null).map(e => `<path class="li" style="stroke:${color(E[E.indexOf(e) + 1][1])}" d="M0 ${(100 - Y(e[2])).toFixed(1)}H${V.length}"/>`).join('')}${tramos(V, E, v => 100 - Y(v))}` : '';
+  const cats = E && enLinea ? `<ul class="cats">${limites.filter(e => vs.some(v => e === categoriaDe(E, v))).map(e => `<li><i style="--c:${color(e[1])}"></i>${esc(e[0])}${e[2] != null ? `, hasta ${cantidadLimite(e[2])}` : `, más de ${cantidadLimite(E[E.length - 2][2])}`}</li>`).join('')}<li>${unidad(k)}</li></ul>` : '';
   const C = est.comp && est.hist.get(est.comp), cn = est.comp && esc(est.puntos.get(est.comp)?.nombre || est.comp);
   const cmpl = !est.comp ? '' : W ? '<p id="cmpl"></p>' : `<p class="vent">${!C ? `Cargando ${cn}` : C === 'error' ? `No se pudo cargar ${cn}. Se reintenta en un minuto.` : `${cn} no tiene ${k === 'indice' ? 'índice' : SERIES[k]} en estas horas.`}</p>`;
   return `<div class="chips" role="group" aria-label="Variable">${Object.keys(SERIES).filter(x => S[x]).map(x => `<button data-serie="${x}" aria-pressed="${x === k}">${SERIES[x] || esc(p.indice)}</button>`).join('')}</div>
   <div id="lec" aria-live="polite"></div>
-  <div class="gf"><div class="eje"><span>${miles(top)}</span><span>${(top + piso) / 2 >= 10 ? miles((top + piso) / 2) : (top + piso) / 2}</span><span>${piso}</span></div><div class="ba" role="img" aria-label="${SERIES[k] || esc(p.indice)}, ${V.length} horas, de ${Math.min(...vs)} a ${Math.max(...vs)}">${linea ? `<svg viewBox="0 0 ${V.length} 100" preserveAspectRatio="none" aria-hidden="true"><path class="bo" d="${linea}"/><path d="${linea}"/></svg>` : ''}${V.map(q => q ? `<i style="--h:${Math.max(0, (alto(q) - piso) / (top - piso) * 100).toFixed(1)};--c:${q[1] ? color(q[1]) : 'var(--acc)'}"></i>` : '<i class="no"></i>').join('')}</div></div>
-  <div class="ej">${[0, 1 / 3, 2 / 3].map(f => { const t = t0 + V.length * f * 3600; return `<span>${dia(t)}<br>${hora(t)}</span>` }).join('')}<span>${dia(H.fin)}<br>${hora(H.fin)}</span></div>${cmpl}<p class="vent">${esc(nota)}</p>${selector(p)}`;
+  <div class="gf"><div class="eje"><span>${miles(top)}</span><span>${(top + piso) / 2 % 1 ? (top + piso) / 2 : miles((top + piso) / 2)}</span><span>${piso}</span></div><div class="ba${enLinea ? ' lin' : ''}" role="img" aria-label="${SERIES[k] || esc(p.indice)}, ${V.length} horas, de ${Math.min(...vs)} a ${Math.max(...vs)}">${linea || trazo ? `<svg viewBox="0 0 ${V.length} 100" preserveAspectRatio="none" aria-hidden="true">${linea ? `<path class="bo" d="${linea}"/><path class="ot" d="${linea}"/>` : ''}${trazo}</svg>` : ''}${V.map(q => q ? `<i style="--h:${Math.max(0, (alto(q) - piso) / (top - piso) * 100).toFixed(1)};--c:${q[1] ? color(q[1]) : 'var(--acc)'}"></i>` : '<i class="no"></i>').join('')}</div></div>
+  <div class="ej">${[0, 1 / 3, 2 / 3].map(f => { const t = t0 + V.length * f * 3600; return `<span>${dia(t, p.tz)}<br>${hora(t, p.tz)}</span>` }).join('')}<span>${dia(H.fin, p.tz)}<br>${hora(H.fin, p.tz)}</span></div>${cats}${cmpl}<p class="vent">${esc(nota)}</p>${selector(p)}`;
 }
 function pintaFicha() {
   const p = est.puntos.get(est.sel); if (!p) return cierraFicha();
@@ -352,9 +376,9 @@ function pintaFicha() {
   const foco = act && (act.dataset.serie ? `.chips [data-serie=${act.dataset.serie}]` : act.dataset.fila ? `[data-fila=${act.dataset.fila}]` : act.classList.contains('co') ? '.co' : '.ce');
   $('ficha').innerHTML = `<div class="fh"><div><h2>${p.tipo === 'clima' ? 'Estación meteorológica CHAAK' : s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x co" aria-label="Compartir">${ic('M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7')}</button><button class="x ce" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
   <div class="est"><i class="pt${p.enLinea ? ' on' : ''}"></i>${p.enLinea ? `En línea, dato de ${hace(d)}` : `Sin señal, último dato ${hace(d)}`}</div>
-  ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600)} a ${hora(p.hora)}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${miles(p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.clima ? `<dl class="clm">${Object.entries(p.clima).filter(([k]) => CLIMA[k]).map(([k, v]) => `<div data-serie="${k}">${{ temperatura: TEMPERATURA, humedad: GOTA, viento: VIENTO, lluvia: LLUVIA, presion: PRESION, radiacion: SOL }[k]}<dt><button data-serie="${k}" data-fila="${k}" aria-label="Ver historial de ${CLIMA[k][0]}">${CLIMA[k][0]}</button></dt><dd>${conDecimales(k, v)} <small>${CLIMA[k][1]}</small></dd></div>`).join('')}</dl>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
+  ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600, p.tz)} a ${hora(p.hora, p.tz)}${p.tz ? ', hora local' : ''}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${cantidad(p, p.max, p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.clima ? `<dl class="clm">${Object.entries(p.clima).filter(([k]) => CLIMA[k]).map(([k, v]) => `<div data-serie="${k}">${{ temperatura: TEMPERATURA, humedad: GOTA, viento: VIENTO, lluvia: LLUVIA, presion: PRESION, radiacion: SOL }[k]}<dt><button data-serie="${k}" data-fila="${k}" aria-label="Ver historial de ${CLIMA[k][0]}">${CLIMA[k][0]}</button></dt><dd>${conDecimales(k, v)} <small>${CLIMA[k][1]}</small></dd></div>`).join('')}</dl>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
   ${p.calibrar?.length ? `<p class="nota">Conviene calibrar ${p.calibrar.map(k => NOMBRE[k]).join(' y ')}: el valor puede salir alto.</p>` : ''}
-  ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} data-serie="${q.k}" style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt><button data-serie="${q.k}" data-fila="${q.k}" aria-label="Ver historial de ${NOMBRE[q.k]}">${NOMBRE[q.k]}</button> <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}${q.sinCalibrar ? '<em class="sc">Sin calibrar</em>' : ''}</dt><dd>${conDecimales(q.k, q.v)} <small>${unidad(q.k)}</small></dd>${q.color ? '<i></i>' : ''}</div>`).join('')}</dl>` : ''}
+  ${i ? `<dl>${[...p.valores].sort((a, b) => (b.k === p.max) - (a.k === p.max)).map(q => `<div${q.k === p.max ? ' class="dom"' : ''} data-serie="${q.k}" style="--c:${color(q.color)}">${q.k.startsWith('pm') ? PARTICULAS : GAS}<dt><button data-serie="${q.k}" data-fila="${q.k}" aria-label="Ver historial de ${NOMBRE[q.k]}">${NOMBRE[q.k]}</button> <small title="${esc(q.ventana)}">${VENTANA(q.ventana)}</small>${q.k === p.max ? '<em>domina</em>' : ''}${q.sinCalibrar ? '<em class="sc">Sin calibrar</em>' : ''}</dt><dd>${cantidad(p, q.k, q.v)} <small>${unidad(q.k)}</small></dd>${q.color ? '<i></i>' : ''}</div>`).join('')}</dl>` : ''}
   ${p.clima ? rosa(p) : ''}
   ${p.enLinea ? `<div class="gr"><h4>Últimas ${est.hist.get(p.id)?.horas || (s && !p.legacy ? 48 : 36)} horas</h4>${barras(p)}</div>` : ''}
   ${ext.length ? `<p class="ext">${ext.map(x => `<span>${x}</span>`).join('')}</p>` : ''}${notaDif(p)}

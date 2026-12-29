@@ -74,11 +74,22 @@ test('salen todos los SMAA y CHAAK, también los apagados; lo demás no se consu
   assert.equal(zonaDe(0, 0), null);
 });
 
-test('SMAA_017 usa el índice de su sitio en el visor, no el de la ciudad donde está', async () => {
-  const { indiceDe } = await import('../netlify/lib/registro.mjs');
-  assert.equal(indiceDe('SMAA_017', { indice: 'mx' }), 'epa');
-  assert.equal(indiceDe('SMAA_004', { indice: 'mx' }), 'mx');
-  assert.equal(indiceDe('SMAA_001', { indice: 'epa' }), 'epa');
+test('el índice sale de la ubicación: SMAA_017 lleva IAS en CDMX y AQI en Colombia', async () => {
+  const { historial } = await import('../netlify/lib/equipos.mjs'), { indiceDe } = await import('../netlify/lib/registro.mjs');
+  const en = g => horas(g, { pm25_avg: 30 }), y = { ...x, deviceID: 'SMAA_017' };
+  for (const [g, sigla, nombre, tz] of [['19.41,-99.17', 'IAS', 'Aceptable', undefined], ['2.9534,-76.6964', 'AQI', 'Moderada', 'America/Bogota'], ['4.65,-74.08', 'AQI', 'Moderada', undefined]]) {
+    const o = await enLinea(y, en(g), ahora), h = historial('SMAA_017', en(g), ahora);
+    assert.deepEqual([o.indice, o.tz, h.escalas.pm25[1][0]], [sigla, tz, nombre]);
+  }
+  assert.deepEqual([indiceDe(null, null), indiceDe(null, 25.7), indiceDe(null, 14.4)], ['mx', 'mx', 'epa']);
+});
+
+test('los cortes de la línea coinciden con la categoría de cada valor', async () => {
+  const { escalas } = await import('../netlify/lib/series.mjs'), { createRequire } = await import('node:module'), q = createRequire(import.meta.url);
+  const MX = q('../netlify/lib/visor/ias.js').MX, EPA = q('../netlify/lib/visor/aqi.js'), N = q('../netlify/lib/smaa-ias.js');
+  const cat = (E, v) => E.findIndex(e => e[3] == null || v <= e[3]) + 1;
+  for (const [k, paso] of [['pm25', 1], ['pm10', 1], ['o3', 1], ['no2', 1], ['so2', 1], ['co', 10]]) { const E = escalas(MX, [k])[k]; for (let i = 0; i < 2000; i++) assert.equal(cat(E, i * paso), N.iasFor(k, N.toNomUnit(k, i * paso)).level, `${k} ${i * paso}`) }
+  for (const [k, paso] of [['pm25', .1], ['pm10', 1], ['o3', 1], ['no2', 1], ['co', 10]]) { const E = escalas(EPA, [k])[k]; for (let i = 0; i < 4000; i++) { const v = Math.round(i * paso * 10) / 10; assert.equal(cat(E, v), EPA.sub(k, v).level, `${k} ${v}`) } }
 });
 
 test('la gráfica redondea una sola vez, igual que la ficha', async () => {

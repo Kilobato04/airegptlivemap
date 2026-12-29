@@ -3,7 +3,7 @@
 import N from './smaa-ias.js';
 import IASFIJO from './visor/ias.js';
 import { zonaDe } from './registro.mjs';
-import { armar } from './series.mjs';
+import { armar, escalas } from './series.mjs';
 
 const VENTANA = { ...IASFIJO.VENTANA, so2: 'Promedio de 1 h' };
 const PROMEDIO = { pm25: 'avg_12h', pm10: 'avg_12h', o3: 'avg_1h', no2: 'avg_1h', so2: 'avg_1h', co: 'avg_8h' };
@@ -73,5 +73,6 @@ export function historial(respuestas, ahora) {
   for (const t of m.keys()) if (ahora - t < ESPERA) m.delete(t); // la hora que aún está llegando no se grafica
   if (!m.size) return { fin: null, horas: HORAS, series: {} };
   const fin = Math.max(...m.keys());
-  return armar(fin, HORAS, i => { const q = m.get(fin - (HORAS - 1 - i) * 3600); return q && { r: indice(q), simple: { temperatura: q.temperatura, humedad: q.humedad } } });
+  const H = armar(fin, HORAS, i => { const q = m.get(fin - (HORAS - 1 - i) * 3600); return q && { r: indice(q), simple: { temperatura: q.temperatura, humedad: q.humedad } } });
+  return { ...H, escalas: escalas(IASFIJO.MX, VARIABLES.filter(k => H.series[k])) };
 }

@@ -13,7 +13,7 @@ export const orientada = (brujula, declinacion = 0) => brujula != null && Math.a
 
 export function chaak(id, q, ahora) {
   const g = String(q?.fixed_gps || '').split(',').map(Number), hay = g.length === 2 && g.every(Number.isFinite) && (g[0] || g[1]), z = hay && zonaDe(...g);
-  const o = { id, nombre: id, red: 'smability', tipo: 'clima', lugar: z ? z.nombre : '', lat: hay ? g[0] : null, lon: hay ? g[1] : null, bateria: num(q?.battery), ultimo: Number(q?.timestamp) || 0 };
+  const o = { id, nombre: id, red: 'smability', tipo: 'clima', lugar: z ? z.nombre : '', ...(z?.tz && { tz: z.tz }), lat: hay ? g[0] : null, lon: hay ? g[1] : null, bateria: num(q?.battery), ultimo: Number(q?.timestamp) || 0 };
   o.enLinea = ahora - o.ultimo < PERDIDO;
   if (o.enLinea) { o.brujula = num(q.compass); o.sinOrientar = !orientada(o.brujula, z?.declinacion) }
   if (o.enLinea) o.clima = Object.fromEntries(Object.entries(CAMPOS).map(([k, c]) => [k, num(q[c])]).filter(([, v]) => v != null));

@@ -16,7 +16,7 @@ Mapa público en tiempo real de los equipos Smability (Ciudad de México, Guadal
 
 ## Cómo se calcula
 
-- **Smability:** promedios por hora del equipo, con el mismo cálculo que el visor. IAS (NOM-172-SEMARNAT-2023) en México y AQI de la EPA en Guatemala. Sin señal: 1 hora sin datos.
+- **Smability:** promedios por hora del equipo, con el mismo cálculo que el visor. El índice sale de la ubicación actual de cada equipo: IAS (NOM-172-SEMARNAT-2023) en México y AQI de la EPA en Guatemala, Colombia y el resto de Centro y Sudamérica. Sin señal: 1 hora sin datos.
 - **Sin coordenadas:** el equipo va en la nota «Por ubicar» de la lista y pasa solo al mapa cuando la API trae su posición.
 - **CHAAK:** clima, sin índice.
 - **Legacy:** equipos de la plataforma anterior que aún no están en la API de equipos. Salen con esa etiqueta solo mientras la API de aire traiga datos suyos.
