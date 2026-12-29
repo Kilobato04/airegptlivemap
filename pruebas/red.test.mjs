@@ -104,15 +104,14 @@ test('viento de CHAAK en el mapa: con rumbo si es claro, sin rumbo en calma', as
   assert.deepEqual([306, undefined, 0, 356, 5, 90, 180].map(s), [true, true, false, false, false, true, true]);
 });
 
-test('hora a medias de la red oficial: no da índice y se usa la última hora completa', async () => {
-  const { previa } = await import('../netlify/lib/oficiales.mjs'), t = Date.parse('2026-12-28T18:05:00-06:00') / 1000, h17 = t - 65 * 60, x = (h, value) => ({ timestamp: `2026-12-28 ${h}:00`, value });
-  const e = estacion({ station_id: 'GAM', station_name: 'GAM', latitude: '19.48', longitude: '-99.09', reading_status: 'current', reading_time_UTC6: '2026-12-28 18:00', pollutants: { pm10: { avg_1h: { value: null }, avg_12h: { value: 18.6 } } } });
-  assert.deepEqual([e.enLinea, e.pendiente, e.n], [true, h17 + 3600, undefined]);
-  const L = [['GAM', 'o3', [x('17', 94)]], ['GAM', 'pm10', [x('17', 53.5), x('18', 18.6)]], ['GAM', 'wind_speed', [x('17', 2), x('18', null)]], ['GAM', 'wind_direction', [x('17', 90)]]], g = previa(L, t).estaciones.GAM;
+test('hasta el minuto 20 la red oficial no da índice con la hora que está llegando, y se usa la anterior', async () => {
+  const { deLaHora } = await import('../netlify/lib/oficiales.mjs'), h18 = Date.parse('2026-12-28T18:00:00-06:00') / 1000, h17 = h18 - 3600, x = (h, value) => ({ timestamp: `2026-12-28 ${h}:00`, value });
+  const s = { station_id: 'GAM', station_name: 'GAM', latitude: '19.48', longitude: '-99.09', reading_status: 'current', reading_time_UTC6: '2026-12-28 18:00', pollutants: { pm10: { avg_12h: { value: 18.6 } } } }, e = estacion(s, h18 + 19 * 60);
+  assert.deepEqual([e.enLinea, e.pendiente, e.n, e.hora], [true, h18, undefined, undefined]); assert.equal(estacion(s, h18 + 20 * 60).hora, h18);
+  const L = [['GAM', 'o3', [x('17', 94)]], ['GAM', 'pm10', [x('17', 53.5), x('18', 18.6)]], ['GAM', 'wind_speed', [x('17', 2), x('18', null)]], ['GAM', 'wind_direction', [x('17', 90)]]], g = deLaHora(L, h17).estaciones.GAM;
   assert.deepEqual([g.hora, g.max, g.viento.d], [h17, 'o3', 90]); assert.ok(g.n > 100);
-  assert.equal(previa([...L, ['GAM', 'no2', null]], t).estaciones.GAM.n, undefined); // falló un contaminante: sin índice
-  assert.equal(previa([['GAM', 'o3', [x('10', 20)]]], t), null);
-  assert.equal(historial({ o3: [x('16', 91), x('17', 94)], pm10: [x('17', 53.5), x('18', 18.6)] }).fin, h17);
+  assert.equal(deLaHora([...L, ['GAM', 'no2', null]], h17).estaciones.GAM.n, undefined); // falló un contaminante: sin índice
+  const H = m => historial({ o3: [x('17', 94)], pm10: [x('17', 53.5), x('18', 18.6)] }, h18 + m * 60).fin; assert.deepEqual([H(5), H(25)], [h17, h18]);
 });
 
 test('viento: el campo da lo medido en la estación, va hacia el lado contrario de donde viene y no inventa lejos', async () => {

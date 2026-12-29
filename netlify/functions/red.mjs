@@ -33,13 +33,13 @@ async function estacionesClima(ahora) {
   return { fallas, lista };
 }
 // Los SMAA que también trae esta API se descartan: su posición está vieja y ya vienen de la otra. Los demás equipos propios son legacy.
-async function redAire() {
+async function redAire(ahora) {
   const L = (await aire('current')).stations || [], propio = s => s.device_type !== 'reference';
-  return { oficial: L.filter(s => !propio(s)).map(estacion).filter(Boolean), legacy: L.filter(s => propio(s) && !/^(SMAA|WS)_/.test(s.station_id) && visible(s.station_id)).map(legacy).filter(Boolean) };
+  return { oficial: L.filter(s => !propio(s)).map(s => estacion(s, ahora)).filter(Boolean), legacy: L.filter(s => propio(s) && !/^(SMAA|WS)_/.test(s.station_id) && visible(s.station_id)).map(legacy).filter(Boolean) };
 }
 
 export default async () => {
-  const ahora = Math.floor(Date.now() / 1000), [s, c, o] = await Promise.allSettled([equipos(ahora), estacionesClima(ahora), redAire()]);
+  const ahora = Math.floor(Date.now() / 1000), [s, c, o] = await Promise.allSettled([equipos(ahora), estacionesClima(ahora), redAire(ahora)]);
   for (const r of [s, c, o]) if (r.status === 'rejected') console.error(r.reason?.message);
   const bien = s.status === 'fulfilled' && !s.value.fallas && c.status === 'fulfilled' && !c.value.fallas && o.status === 'fulfilled';
   const cuerpo = { ahora, smability: s.value ? [...s.value.lista, ...c.value?.lista ?? [], ...o.value?.legacy ?? []] : null, oficial: o.value?.oficial ?? null, incompleto: !bien };

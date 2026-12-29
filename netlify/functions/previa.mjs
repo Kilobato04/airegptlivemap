@@ -1,7 +1,7 @@
-// GET /api/previa?h=: la última hora completa de la red oficial. Al empezar cada hora la API publica una lectura a medias (ver
-// `pendiente` en oficiales.mjs); la página pide esto solo mientras dura. `h` es la hora pendiente: hace que la copia de Netlify sea de esa hora.
+// GET /api/previa?h=: la red oficial en la última hora completa, para los primeros 20 minutos de cada hora (ver ESPERA en oficiales.mjs).
+// `h` es la hora que está llegando: hace que la copia que guarda Netlify sea de esa hora.
 import { aire, json } from '../lib/apis.mjs';
-import { VARIABLES, CLIMA_OFICIAL, previa } from '../lib/oficiales.mjs';
+import { VARIABLES, CLIMA_OFICIAL, deLaHora } from '../lib/oficiales.mjs';
 
 export default async () => {
   try {
@@ -11,8 +11,7 @@ export default async () => {
       // 404 es que la estación no tuvo esa variable en 36 h. Cualquier otra falla deja `null`: sin ese dato el índice podría salir bajo.
       for (let x; x = cola.shift();) lecturas.push([...x, await aire(`satation/${x[0]}/historical/36h?variable=${x[1]}`).then(r => r.data || [], e => { if (e.message === 'Respondió 404') return []; console.error(x.join(' '), e.message); return null })]);
     }));
-    const r = previa(lecturas, Date.now() / 1000);
-    return r ? json(200, r, lecturas.some(x => !x[2]) ? 60 : 3000) : json(502, { error: 'Sin una hora completa reciente.' });
+    return json(200, deLaHora(lecturas, (Math.floor(Date.now() / 3.6e6) - 1) * 3600), lecturas.some(x => !x[2]) ? 60 : 3000);
   } catch (e) { console.error(e.message); return json(502, { error: 'La red oficial no respondió.' }) }
 };
 export const config = { path: '/api/previa', method: 'GET' };
