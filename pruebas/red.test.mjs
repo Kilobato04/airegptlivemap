@@ -84,6 +84,14 @@ test('el índice sale de la ubicación: SMAA_017 lleva IAS en CDMX y AQI en Colo
   assert.deepEqual([indiceDe(null, null), indiceDe(null, 25.7), indiceDe(null, 14.4)], ['mx', 'mx', 'epa']);
 });
 
+test('interiores: se marca solo el equipo que casi no sigue los cambios de su ciudad', async () => {
+  const { marcaInteriores } = await import('../netlify/lib/equipos.mjs'), e = (id, lugar, vario) => ({ id, lugar, vario });
+  const L = marcaInteriores([e('a', 'X', [20, 42]), e('b', 'X', [23, 40]), e('c', 'X', [8, 12]), e('d', 'X', [8, 41]), e('f', 'Y', [2, 3]), e('g', 'Y', [20, 40]), { id: 'h', lugar: 'X' }]);
+  assert.deepEqual(L.filter(o => o.interior).map(o => o.id), ['c']); assert.equal(L.some(o => 'vario' in o), false);
+  const f = horas('19.41,-99.17').map((x, i) => ({ ...x, temperature_avg: 10 + i % 12, humidity_avg: 40 + i % 24 })), o = await enLinea(x, f, ahora);
+  assert.deepEqual(o.vario, [11, 23]);
+});
+
 test('los cortes de la línea coinciden con la categoría de cada valor', async () => {
   const { escalas } = await import('../netlify/lib/series.mjs'), { createRequire } = await import('node:module'), q = createRequire(import.meta.url);
   const MX = q('../netlify/lib/visor/ias.js').MX, EPA = q('../netlify/lib/visor/aqi.js'), N = q('../netlify/lib/smaa-ias.js');

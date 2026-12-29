@@ -45,6 +45,7 @@ export const sinSenal = (x, q) => ({ ...base(x, gps(q)), enLinea: false });
 export async function enLinea(x, filas, ahora, semana) {
   const { de, ks, otros, ult } = porHora(filas), o = { ...base(x, ult?.g), enLinea: true }, z = ult?.g && zonaDe(...ult.g);
   const I = INDICES[indiceDe(z, ult?.g?.[0])], cierre = Math.floor(ahora / 3600) - 1;
+  const c = ['temperature', 'humidity'].map(k => vario(Array.from({ length: 24 }, (_, i) => de(k, cierre - i)))); if (c.every(x => x != null)) o.vario = c;
   // La última hora puede tardar unos minutos en procesarse; entonces vale la anterior.
   const h = [cierre, cierre - 1].find(h => I.indice(de, ks, h)), r = h && I.indice(de, ks, h);
   if (!r) return o;
@@ -56,6 +57,22 @@ export async function enLinea(x, filas, ahora, semana) {
     o.calibrar = IASFIJO.avisos(w.de, w.ks, cierre).map(a => a.k);
   } catch { /* sin la semana completa no se puede recomendar */ }
   return o;
+}
+
+// Un equipo en interiores casi no sigue los cambios del día: su temperatura y su humedad varían mucho menos que las de los demás
+// equipos de su ciudad. Se compara lo que cambió cada uno en 24 h (18 o más) con la mediana de los otros, si hay al menos dos. Con 30 días
+// hasta el 29 de diciembre de 2026, SMAA_010, que sí está en interiores, quedó siempre bajo CERRADO y los demás casi nunca.
+const CERRADO = .7;
+const vario = v => { const a = v.filter(x => x != null); return a.length < 18 ? null : Math.max(...a) - Math.min(...a) };
+const mediana = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 };
+export function marcaInteriores(lista) {
+  const R = lista.filter(o => o.vario && o.lugar);
+  for (const o of R) {
+    const L = R.filter(q => q !== o && q.lugar === o.lugar); if (L.length < 2) continue;
+    const ref = [0, 1].map(i => mediana(L.map(q => q.vario[i])));
+    if (ref.every((r, i) => r > 0 && o.vario[i] / r < CERRADO)) o.interior = { temperatura: o.vario[0], humedad: o.vario[1], otros: ref };
+  }
+  return lista.map(({ vario, ...o }) => o);
 }
 
 // Las últimas 48 horas, cada una con los mismos promedios de la ficha. Las partículas piden 12 h antes de la primera.

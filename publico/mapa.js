@@ -15,7 +15,7 @@ const conDecimales = (k, v) => DECIMALES[k] ? v.toFixed(DECIMALES[k]) : miles(v)
 const cantidad = (p, k, v) => p?.indice === 'AQI' && k === 'pm25' ? v.toFixed(1) : conDecimales(k, v);
 const numero = p => p.n == null ? '+200' : p.n;
 
-const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, soloOn: false, cat: new Set(), lista: 'smability', busca: '', comp: null, sel: null, serie: 'indice', sobre: null, hist: new Map() };
+const est = { puntos: new Map(), marcas: new Map(), ver: { smability: true, oficial: true }, soloOn: false, sitio: 'todos', cat: new Set(), lista: 'smability', busca: '', comp: null, sel: null, serie: 'indice', sobre: null, hist: new Map() };
 let mapa = null;
 
 // La misma barra de AireGPT.
@@ -23,7 +23,8 @@ $('leyenda').innerHTML = `<h2>Índice de calidad del aire</h2><ul>${ESCALA.map((
 // El AQI tiene una categoría más (Peligrosa): en la barra va junto con la más alta.
 const categoria = p => conIndice(p) ? Math.min(5, p.nivel) : 0;
 // Lo que dejan ver los filtros. El seleccionado siempre se ve.
-const pasa = p => (!est.soloOn || p.enLinea) && (!est.cat.size || est.cat.has(categoria(p)));
+const enSitio = p => est.sitio === 'todos' || (est.sitio === 'interiores') === !!p.interior;
+const pasa = p => (!est.soloOn || p.enLinea) && enSitio(p) && (!est.cat.size || est.cat.has(categoria(p)));
 const visible = p => p.lat != null && (est.sel === p.id || est.ver[p.red] && pasa(p));
 // Dónde se usa cada índice, según los equipos que lo reportan ahora. Uno fuera de las ciudades conocidas va con su nombre.
 const lugares = x => [...new Set([...est.puntos.values()].filter(p => conIndice(p) && p.lat != null && p.indice === x).map(p => x === 'IAS' && p.lugar ? 'México' : esc(p.lugar.replace('Ciudad de ', '') || p.nombre)))].join(' y ');
@@ -91,8 +92,10 @@ function difiere(p, k) {
 }
 const textoDif = (k, x) => `${k === 'temperatura' ? `${Math.abs(x.d).toFixed(1)} °C` : `${Math.round(Math.abs(x.d))} puntos`} ${x.d > 0 ? 'más' : 'menos'}`;
 function notaDif(p) {
-  const T = ['temperatura', 'humedad'].map(k => [k, difiere(p, k)]).filter(([, x]) => x); if (!T.length) return '';
+  const T = ['temperatura', 'humedad'].map(k => [k, difiere(p, k)]).filter(([, x]) => x); if (!T.length && !p.interior) return '';
   const n = Math.max(...T.map(([, x]) => x.n));
+  // Lo dicen sus datos (marcaInteriores, en equipos.mjs): si el equipo se muda, la nota cambia sola.
+  if (p.interior) { const I = p.interior; return `<p class="nota"><b>En interiores.</b> Su aire casi no sigue los cambios de la calle: en 24 h varió ${I.temperatura.toFixed(0)} °C y ${I.humedad.toFixed(0)} puntos de humedad; los otros equipos de ${esc(p.lugar)}, ${I.otros[0].toFixed(0)} °C y ${I.otros[1].toFixed(0)} puntos.${T.length ? ` Ahora marca ${T.map(([k, x]) => `${textoDif(k, x)} de ${k}`).join(' y ')} que la red oficial cercana.` : ''}</p>` }
   return `<p class="nota">Marca ${T.map(([k, x]) => `${textoDif(k, x)} de ${k}`).join(' y ')} que ${n === 1 ? 'la estación oficial más cercana' : `el promedio de las ${n} estaciones oficiales más cercanas`} en la misma hora. Puede no ser la del aire exterior.</p>`;
 }
 const valorDe = p => { const v = p.enLinea && dato !== 'indice' ? p.clima ? p.clima[dato] : p[dato] : null; return v == null ? null : Number(v) };
@@ -149,8 +152,8 @@ function pintaRelieve() {
 const selectorFondo = {
   onAdd() {
     const d = document.createElement('div'); d.className = 'mapboxgl-ctrl mapboxgl-ctrl-group fon';
-    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><div><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div></div><div class="es"><small>Estaciones</small><div role="radiogroup" aria-label="Dato de las estaciones">${Object.entries(DATOS).map(([k, d]) => `<button type="button" role="radio" data-dato="${k}" aria-checked="${k === dato}"><i></i>${d.t}</button>`).join('')}</div></div><div><small>Capas</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button><button type="button" data-relieve aria-pressed="false"><i></i>Relieve</button></div><div class="red"><small>Redes</small><button type="button" data-red="smability" aria-pressed="true"><i></i>Smability</button><button type="button" data-red="oficial" aria-pressed="true"><i></i>Red oficial</button><button type="button" data-linea aria-pressed="false"><i></i>Solo en línea</button></div></div>`;
-    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.red || 'linea' in b.dataset) filtro(b); else if ('relieve' in b.dataset) { ponRelieve(!relieveOn); abreFondos(false) } else if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.dato) { ponDato(b.dataset.dato); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
+    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><div><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div></div><div class="es"><small>Estaciones</small><div role="radiogroup" aria-label="Dato de las estaciones">${Object.entries(DATOS).map(([k, d]) => `<button type="button" role="radio" data-dato="${k}" aria-checked="${k === dato}"><i></i>${d.t}</button>`).join('')}</div></div><div><small>Capas</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button><button type="button" data-relieve aria-pressed="false"><i></i>Relieve</button></div><div class="red"><small>Redes</small><button type="button" data-red="smability" aria-pressed="true"><i></i>Smability</button><button type="button" data-red="oficial" aria-pressed="true"><i></i>Red oficial</button><button type="button" data-linea aria-pressed="false"><i></i>Solo en línea</button></div><div class="sitio"><small>Dónde están</small><div role="radiogroup" aria-label="Dónde están los equipos">${['todos', 'exteriores', 'interiores'].map(k => `<button type="button" role="radio" data-sitio="${k}" aria-checked="${k === est.sitio}"><i></i>${k[0].toUpperCase()}${k.slice(1)}</button>`).join('')}</div></div></div>`;
+    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.red || 'linea' in b.dataset) filtro(b); else if (b.dataset.sitio) { est.sitio = b.dataset.sitio; for (const x of document.querySelectorAll('[data-sitio]')) x.setAttribute('aria-checked', x === b); marcaFiltro(); filtra() } else if ('relieve' in b.dataset) { ponRelieve(!relieveOn); abreFondos(false) } else if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.dato) { ponDato(b.dataset.dato); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
     return this.d = d;
   }, onRemove() { this.d.remove() }
 };
@@ -243,7 +246,7 @@ const plano = t => String(t || '').normalize('NFD').replace(/[\p{M}\s_-]+/gu, ''
 function pintaLista() {
   // Sin coordenadas en la API no hay dónde dibujarlo: va en la nota, y pasa solo al mapa y a la lista en cuanto la API las traiga.
   const de = red => [...est.puntos.values()].filter(p => p.red === red), T = de('smability'), L = T.filter(p => p.lat != null), sin = T.filter(p => p.lat == null), on = L.filter(p => p.enLinea), off = L.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
-  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${cayo(p) ? `a las ${hora(p.ultimo, p.tz)}, ` : ''}${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
+  const it = p => `<button class="it" data-id="${esc(p.id)}">${conIndice(p) ? `<i class="val n${+p.nivel}" style="--c:${color(p.color)};font-style:normal">${numero(p)}</i>` : `<i class="val ${p.clima ? 'cl' : 'off'}" style="font-style:normal">${p.clima ? grados(p) : p.enLinea ? '–' : SIN}</i>`}<span><b>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}${p.interior ? '<em class="lg">Interiores</em>' : ''}</b><small>${esc([p.red === 'oficial' ? '' : p.lugar || (p.falla ? 'No respondió' : ''), p.enLinea ? p.categoria && p.red === 'oficial' ? `${p.categoria} · Por ${NOMBRE[p.max]}` : p.categoria || (p.clima ? 'Clima' : p.falla ? 'se reintenta en un minuto' : 'Sin horas completas') : `último dato ${cayo(p) ? `a las ${hora(p.ultimo, p.tz)}, ` : ''}${hace(ahora() - p.ultimo)}`].filter(Boolean).join(' · '))}</small></span></button>`;
   // Red oficial: primero la que marca el índice más alto; sin número es Extremadamente mala.
   const O = de('oficial'), oOn = O.filter(p => p.enLinea).sort((a, b) => (b.n ?? 999) - (a.n ?? 999) || a.nombre.localeCompare(b.nombre)), oOff = O.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
   // El resumen suma las dos redes; cada pestaña lleva su propia cuenta.
@@ -253,9 +256,9 @@ function pintaLista() {
   $('bred').title = nuevos ? `${nuevos} ${nuevos === 1 ? 'se apagó' : 'se apagaron'} en las últimas 24 h` : '';
   for (const [red, t, n] of [['smability', 'Smability', T.length], ['oficial', 'Red oficial', O.length]]) { const b = $('lista').querySelector(`[data-lista=${red}]`); b.innerHTML = `${t}<small>${n}</small>`; b.setAttribute('aria-pressed', !est.busca && est.lista === red) }
   const g = (t, a) => a.length ? `<h2>${t} (${a.length})</h2>${a.map(it).join('')}` : '', foco = document.activeElement?.closest?.('#filas .it')?.dataset.id;
-  const caidos = a => { const c = a.filter(cayo); return c.length ? `<div class="caidos"><h2>Se apagaron en las últimas 24 h (${c.length})</h2>${c.map(it).join('')}</div>` : '' };
+  const caidos = a => { const c = a.filter(p => cayo(p) && enSitio(p)); return c.length ? `<div class="caidos"><h2>Se apagaron en las últimas 24 h (${c.length})</h2>${c.map(it).join('')}</div>` : '' };
   const ubicar = a => a.length ? `<div class="ubicar"><h2>Por ubicar (${a.length})</h2><ul>${a.map(p => `<li><i class="pt${p.enLinea ? ' on' : ''}"></i><b>${esc(p.nombre)}</b><span>${p.enLinea ? 'en línea' : p.falla ? 'no respondió' : `último dato ${hace(ahora() - p.ultimo)}`}</span></li>`).join('')}</ul><p>Aparecerán en el mapa en cuanto la API traiga sus coordenadas.</p></div>` : '';
-  const red = (on, off, sin) => caidos(off) + g('En línea', on.filter(pasa)) + g('Sin señal', off.filter(p => pasa(p) && !cayo(p))) + (est.soloOn || est.cat.size ? '' : ubicar(sin));
+  const red = (on, off, sin) => caidos(off) + g('En línea', on.filter(pasa)) + g('Sin señal', off.filter(p => pasa(p) && !cayo(p))) + (est.soloOn || est.cat.size || est.sitio !== 'todos' ? '' : ubicar(sin));
   let h;
   if (est.busca) { // busca en las dos redes, sin importar los filtros
     const q = plano(est.busca), a = [...on, ...oOn, ...off, ...oOff, ...sin].filter(p => [p.nombre, p.id, p.lugar].some(t => plano(t).includes(q)));
@@ -379,7 +382,7 @@ function pintaFicha() {
   const ext = [p.temperatura != null && `${TEMPERATURA}${Number(p.temperatura).toFixed(1)} °C`, p.humedad != null && `${GOTA}${Math.round(p.humedad)} %`, p.viento && p.enLinea && `${VIENTO}${p.viento.v.toFixed(1)} m/s del ${RUMBO[Math.round(p.viento.d / 22.5) % 16]}`, s && p.enLinea && p.bateria != null && `${PILA}Batería ${Math.min(100, Math.round(p.bateria))} %`].filter(Boolean);
   const act = $('ficha').contains(document.activeElement) && document.activeElement, arriba = $('ficha').scrollTop, corre = $('ficha').querySelector('.chips')?.scrollLeft || 0;
   const foco = act && (act.dataset.serie ? `.chips [data-serie=${act.dataset.serie}]` : act.dataset.fila ? `[data-fila=${act.dataset.fila}]` : act.classList.contains('co') ? '.co' : '.ce');
-  $('ficha').innerHTML = `<div class="fh"><div><h2>${p.tipo === 'clima' ? 'Estación meteorológica CHAAK' : s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x co" aria-label="Compartir">${ic('M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7')}</button><button class="x ce" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
+  $('ficha').innerHTML = `<div class="fh"><div><h2>${p.tipo === 'clima' ? 'Estación meteorológica CHAAK' : s ? 'Equipo Smability' : 'Red oficial'}</h2><h3>${esc(p.nombre)}${p.legacy ? '<em class="lg">Legacy</em>' : ''}${p.interior ? '<em class="lg">Interiores</em>' : ''}</h3>${p.lugar ? `<p>${esc(p.lugar)}</p>` : ''}</div><button class="x co" aria-label="Compartir">${ic('M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7')}</button><button class="x ce" aria-label="Cerrar">${ic('M6 6l12 12M18 6L6 18')}</button></div>
   <div class="est"><i class="pt${p.enLinea ? ' on' : ''}"></i>${p.enLinea ? `En línea, dato de ${hace(d)}` : `Sin señal, último dato ${hace(d)}`}</div>
   ${i ? `<div class="ind"><div><small class="mo">${hora(p.hora - 3600, p.tz)} a ${hora(p.hora, p.tz)}${p.tz ? ', hora local' : ''}</small><b${p.categoria.length > 12 ? ' class="lar"' : ''}>${esc(p.categoria)}</b><small>Por <strong>${NOMBRE[p.max]}</strong>, ${cantidad(p, p.max, p.valores.find(q => q.k === p.max).v)} ${unidad(p.max)}</small></div>${arco(p)}</div>` : p.clima ? `<dl class="clm">${Object.entries(p.clima).filter(([k]) => CLIMA[k]).map(([k, v]) => `<div data-serie="${k}">${{ temperatura: TEMPERATURA, humedad: GOTA, viento: VIENTO, lluvia: LLUVIA, presion: PRESION, radiacion: SOL }[k]}<dt><button data-serie="${k}" data-fila="${k}" aria-label="Ver historial de ${CLIMA[k][0]}">${CLIMA[k][0]}</button></dt><dd>${conDecimales(k, v)} <small>${CLIMA[k][1]}</small></dd></div>`).join('')}</dl>` : p.enLinea ? '<p class="gris">Aún no hay una hora completa para calcular el índice.</p>' : ''}
   ${p.calibrar?.length ? `<p class="nota">Conviene calibrar ${p.calibrar.map(k => NOMBRE[k]).join(' y ')}: el valor puede salir alto.</p>` : ''}
@@ -452,7 +455,7 @@ function filtro(b) {
   if (b.dataset.red) return capa(b.dataset.red, !est.ver[b.dataset.red]);
   est.soloOn = !est.soloOn; for (const x of document.querySelectorAll('[data-linea]')) x.setAttribute('aria-pressed', est.soloOn); marcaFiltro(); filtra();
 }
-function marcaFiltro() { $('bfondo')?.classList.toggle('act', est.soloOn || !est.ver.smability || !est.ver.oficial) }
+function marcaFiltro() { $('bfondo')?.classList.toggle('sit', est.sitio !== 'todos'); $('bfondo')?.classList.toggle('act', est.sitio !== 'todos' || est.soloOn || !est.ver.smability || !est.ver.oficial) }
 $('capas').onclick = e => { const b = e.target.closest('button'); if (b) filtro(b) };
 
 /* ---------- datos ---------- */
