@@ -1,15 +1,21 @@
 // CHAAK, la estación meteorológica: clima sin índice, y la rosa de los vientos con la misma corrección que el visor.
-import { SIN_ORIENTAR, zonaDe } from './registro.mjs';
+import { zonaDe } from './registro.mjs';
 import { PERDIDO, HORAS } from './equipos.mjs';
 import { armar } from './series.mjs';
 
 const CAMPOS = { temperatura: 'temperature', humedad: 'humidity', viento: 'wind_speed', lluvia: 'precip_intensity', presion: 'pressure', radiacion: 'solar_radiation' };
 const num = v => v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 
+// `compass` es hacia dónde apunta el equipo, en grados desde el norte magnético: orientado al norte marca cerca de 0. El aviso
+// «Sin orientar» sale o se quita solo con ese dato; si no llega, sale. Los 10° cubren alinear con el norte magnético o con el verdadero.
+export const TOLERANCIA = 10;
+export const orientada = (brujula, declinacion = 0) => brujula != null && Math.abs(((brujula + declinacion + 180) % 360 + 360) % 360 - 180) <= TOLERANCIA;
+
 export function chaak(id, q, ahora) {
   const g = String(q?.fixed_gps || '').split(',').map(Number), hay = g.length === 2 && g.every(Number.isFinite) && (g[0] || g[1]), z = hay && zonaDe(...g);
   const o = { id, nombre: id, red: 'smability', tipo: 'clima', lugar: z ? z.nombre : '', lat: hay ? g[0] : null, lon: hay ? g[1] : null, bateria: num(q?.battery), ultimo: Number(q?.timestamp) || 0 };
-  o.enLinea = ahora - o.ultimo < PERDIDO; if (SIN_ORIENTAR.includes(id)) o.sinOrientar = true;
+  o.enLinea = ahora - o.ultimo < PERDIDO;
+  if (o.enLinea) { o.brujula = num(q.compass); o.sinOrientar = !orientada(o.brujula, z?.declinacion) }
   if (o.enLinea) o.clima = Object.fromEntries(Object.entries(CAMPOS).map(([k, c]) => [k, num(q[c])]).filter(([, v]) => v != null));
   return o;
 }

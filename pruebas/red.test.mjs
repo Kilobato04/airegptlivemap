@@ -99,7 +99,9 @@ test('viento de CHAAK en el mapa: con rumbo si es claro, sin rumbo en calma', as
   const { conViento } = await import('../netlify/lib/chaak.mjs'), t = 1798498800, o = { lat: 19.41, lon: -99.17 };
   const L = v => [1, 2, 3, 4].map(i => ({ timestamp: t - i * 60, wind_speed: v, wind_direction: 100, compass: 305 }));
   assert.ok(Math.abs(conViento(o, L(1.5), t).vientoReciente.d - 48.9) < .1); assert.equal(conViento(o, L(.2), t).vientoReciente.d, undefined); assert.equal(conViento(o, [], t), o);
-  const { chaak } = await import('../netlify/lib/chaak.mjs'); assert.equal(chaak('WS_900', { timestamp: t }, t).sinOrientar, true); assert.equal(chaak('WS_901', { timestamp: t }, t).sinOrientar, undefined);
+  const { chaak } = await import('../netlify/lib/chaak.mjs'); // El aviso «Sin orientar» sigue a la brújula del equipo, y sin ese dato sale.
+  const s = compass => chaak('WS_900', { timestamp: t, fixed_gps: '19.41,-99.17', compass }, t).sinOrientar;
+  assert.deepEqual([306, undefined, 0, 356, 5, 90, 180].map(s), [true, true, false, false, false, true, true]);
 });
 
 test('viento: el campo da lo medido en la estación, va hacia el lado contrario de donde viene y no inventa lejos', async () => {
