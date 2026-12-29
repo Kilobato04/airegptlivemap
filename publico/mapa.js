@@ -333,18 +333,22 @@ function lectura() {
 }
 const categoriaDe = (E, v) => E.find(e => e[3] == null || v <= e[3]);
 const cantidadLimite = v => v % 1 ? v.toFixed(1) : miles(v);
-// Una línea que cambia de color justo donde cruza el límite de cada categoría. Donde falta una hora se corta, sin inventar el tramo;
-// una hora aislada queda como un punto. Cada color es un trazo.
+// Una línea que cambia de color justo donde cruza el límite de cada categoría, con un relleno suave debajo. Donde falta una hora se
+// corta, sin inventar el tramo; una hora aislada queda como un punto. Las horas seguidas de un mismo color van en un solo trazo.
 function tramos(V, E, y) {
-  const C = (E || []).map(e => e[3]).filter(c => c != null), D = {}, tono = v => E ? color(categoriaDe(E, v)[1]) : 'var(--acc)';
-  const pon = (v, d) => { const c = tono(v); D[c] = (D[c] || '') + d };
+  const C = (E || []).map(e => e[3]).filter(c => c != null), T = [], tono = v => E ? color(categoriaDe(E, v)[1]) : 'var(--acc)';
   V.forEach((q, i) => {
-    if (!q) return; const b = q[0], a = V[i - 1]?.[0];
-    if (a == null) { if (!V[i + 1]) pon(b, `M${i + .5} ${y(b).toFixed(1)}h.01`); return }
-    const p = [a, ...C.filter(c => (a - c) * (b - c) < 0).sort((m, n) => (m - n) * (b - a)), b], x = v => (i - .5 + (v - a) / (b - a)).toFixed(2);
-    for (let j = 1; j < p.length; j++) pon((p[j - 1] + p[j]) / 2, `M${j === 1 ? i - .5 : x(p[j - 1])} ${y(p[j - 1]).toFixed(1)}L${j === p.length - 1 ? i + .5 : x(p[j])} ${y(p[j]).toFixed(1)}`);
+    if (!q) return; const b = q[0], a = V[i - 1]?.[0], P = (x, v) => `${x.toFixed(2)} ${y(v).toFixed(1)}`;
+    if (a == null) { T.push({ c: null }); if (!V[i + 1]) T.push({ c: tono(b), p: [P(i + .5, b), P(i + .51, b)], x: [i + .5, i + .51] }); return }
+    const p = [a, ...C.filter(c => (a - c) * (b - c) < 0).sort((m, n) => (m - n) * (b - a)), b];
+    for (let j = 1; j < p.length; j++) {
+      const c = tono((p[j - 1] + p[j]) / 2), x = n => n === 0 ? i - .5 : n === p.length - 1 ? i + .5 : i - .5 + (p[n] - a) / (b - a);
+      let t = T.at(-1); if (t.c !== c) T.push(t = { c, p: [P(x(j - 1), p[j - 1])], x: [x(j - 1)] });
+      t.p.push(P(x(j), p[j])); t.x[1] = x(j);
+    }
   });
-  return Object.entries(D).map(([c, d]) => `<path style="stroke:${c}" d="${d}"/>`).join('');
+  const L = T.filter(t => t.c);
+  return L.map(t => `<path class="re" style="fill:${t.c}" d="M${t.x[0].toFixed(2)} 100L${t.p.join('L')}L${t.x[1].toFixed(2)} 100Z"/>`).join('') + L.map(t => `<path style="stroke:${t.c}" d="M${t.p.join('L')}"/>`).join('');
 }
 function barras(p) {
   const H = est.hist.get(p.id), a = H && H.series ? serieActual() : null;
@@ -360,7 +364,8 @@ function barras(p) {
   const enLinea = k !== 'indice', E = H.escalas?.[k], Y = v => (v - piso) / (top - piso) * 100;
   const limites = E ? E.slice(0, E.findLastIndex(e => vs.some(v => e === categoriaDe(E, v))) + 1) : [];
   const trazo = enLinea ? `${(E || []).filter(e => e[3] < top && e[2] != null).map(e => `<path class="li" style="stroke:${color(E[E.indexOf(e) + 1][1])}" d="M0 ${(100 - Y(e[2])).toFixed(1)}H${V.length}"/>`).join('')}${tramos(V, E, v => 100 - Y(v))}` : '';
-  const cats = E && enLinea ? `<ul class="cats">${limites.filter(e => vs.some(v => e === categoriaDe(E, v))).map(e => `<li><i style="--c:${color(e[1])}"></i>${esc(e[0])}${e[2] != null ? `, hasta ${cantidadLimite(e[2])}` : `, más de ${cantidadLimite(E[E.length - 2][2])}`}</li>`).join('')}<li>${unidad(k)}</li></ul>` : '';
+  const corto = n => ({ 'Extremadamente mala': 'Extrema', 'Dañina para grupos sensibles': 'Grupos sensibles' })[n] || n;
+  const cats = E && enLinea ? `<ul class="cats" aria-label="Categorías de este periodo, en ${unidad(k)}">${limites.filter(e => vs.some(v => e === categoriaDe(E, v))).map(e => `<li><i style="--c:${color(e[1])}"></i>${esc(corto(e[0]))} ${e[2] != null ? `≤${cantidadLimite(e[2])}` : `>${cantidadLimite(E[E.length - 2][2])}`}</li>`).join('')}</ul>` : '';
   const C = est.comp && est.hist.get(est.comp), cn = est.comp && esc(est.puntos.get(est.comp)?.nombre || est.comp);
   const cmpl = !est.comp ? '' : W ? '<p id="cmpl"></p>' : `<p class="vent">${!C ? `Cargando ${cn}` : C === 'error' ? `No se pudo cargar ${cn}. Se reintenta en un minuto.` : `${cn} no tiene ${k === 'indice' ? 'índice' : SERIES[k]} en estas horas.`}</p>`;
   return `<div class="chips" role="group" aria-label="Variable">${Object.keys(SERIES).filter(x => S[x]).map(x => `<button data-serie="${x}" aria-pressed="${x === k}">${SERIES[x] || esc(p.indice)}</button>`).join('')}</div>
