@@ -1,7 +1,7 @@
 // GET /api/red: todos los equipos Smability y estaciones oficiales, con su índice.
 import { smaa, chaak, aire, json } from '../lib/apis.mjs';
 import { esSmaa, esChaak, visible } from '../lib/registro.mjs';
-import { PERDIDO, enLinea, sinDatos, sinSenal } from '../lib/equipos.mjs';
+import { PERDIDO, enLinea, sinDatos, sinSenal, marcaInteriores } from '../lib/equipos.mjs';
 import * as clima from '../lib/chaak.mjs';
 import { estacion, legacy } from '../lib/oficiales.mjs';
 
@@ -16,7 +16,7 @@ async function equipos(ahora) {
     } catch (e) { fallas++; console.error(x.deviceID, e.message); salida.push(sinDatos(x, ahora)) }
   }));
   salida.sort((a, b) => a.id.localeCompare(b.id));
-  return { fallas, lista: salida };
+  return { fallas, lista: marcaInteriores(salida) };
 }
 async function estacionesClima(ahora) {
   const L = ((await chaak({ action: 'devices' })).devices || []).filter(x => esChaak(x.deviceID)).sort((a, b) => a.deviceID.localeCompare(b.deviceID));
