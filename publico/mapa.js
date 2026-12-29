@@ -145,8 +145,8 @@ function pintaRelieve() {
 const selectorFondo = {
   onAdd() {
     const d = document.createElement('div'); d.className = 'mapboxgl-ctrl mapboxgl-ctrl-group fon';
-    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><div><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div></div><div class="es"><small>Estaciones</small><div role="radiogroup" aria-label="Dato de las estaciones">${Object.entries(DATOS).map(([k, d]) => `<button type="button" role="radio" data-dato="${k}" aria-checked="${k === dato}"><i></i>${d.t}</button>`).join('')}</div></div><div><small>Capas</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button><button type="button" data-relieve aria-pressed="false"><i></i>Relieve</button></div></div>`;
-    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if ('relieve' in b.dataset) { ponRelieve(!relieveOn); abreFondos(false) } else if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.dato) { ponDato(b.dataset.dato); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
+    d.innerHTML = `<button id="bfondo" type="button" title="Fondo y capas" aria-label="Fondo y capas" aria-expanded="false" aria-controls="fondos">${ic('M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5')}</button><div id="fondos" hidden><div><small>Fondo</small><div role="radiogroup" aria-label="Fondo del mapa">${Object.entries(FONDOS).map(([k, [n]]) => `<button type="button" role="radio" data-fondo="${k}"><i></i>${n}</button>`).join('')}</div></div><div class="es"><small>Estaciones</small><div role="radiogroup" aria-label="Dato de las estaciones">${Object.entries(DATOS).map(([k, d]) => `<button type="button" role="radio" data-dato="${k}" aria-checked="${k === dato}"><i></i>${d.t}</button>`).join('')}</div></div><div><small>Capas</small><button type="button" data-viento aria-pressed="false"><i></i>Viento</button><button type="button" data-relieve aria-pressed="false"><i></i>Relieve</button></div><div class="red"><small>Redes</small><button type="button" data-red="smability" aria-pressed="true"><i></i>Smability</button><button type="button" data-red="oficial" aria-pressed="true"><i></i>Red oficial</button><button type="button" data-linea aria-pressed="false"><i></i>Solo en línea</button></div></div>`;
+    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.red || 'linea' in b.dataset) filtro(b); else if ('relieve' in b.dataset) { ponRelieve(!relieveOn); abreFondos(false) } else if ('viento' in b.dataset) { ponViento(!vientoOn); abreFondos(false) } else if (b.dataset.dato) { ponDato(b.dataset.dato); abreFondos(false) } else if (b.dataset.fondo) { ponFondo(b.dataset.fondo); abreFondos(false) } else abreFondos($('fondos').hidden) };
     return this.d = d;
   }, onRemove() { this.d.remove() }
 };
@@ -244,7 +244,8 @@ function pintaLista() {
   const O = de('oficial'), oOn = O.filter(p => p.enLinea).sort((a, b) => (b.n ?? 999) - (a.n ?? 999) || a.nombre.localeCompare(b.nombre)), oOff = O.filter(p => !p.enLinea).sort((a, b) => b.ultimo - a.ultimo);
   // El resumen suma las dos redes; cada pestaña lleva su propia cuenta.
   const nuevos = [...off, ...oOff].filter(cayo).length;
-  $('cuenta').innerHTML = L.length + O.length ? `<i class="pt on"></i>${on.length + oOn.length} en línea<i class="pt${nuevos ? ' av' : ''}"></i>${off.length + oOff.length} sin señal` : 'Sin datos';
+  $('cuenta').innerHTML = L.length + O.length ? `<i class="pt on"></i><span>${on.length + oOn.length}<span class="pal"> en línea</span></span><i class="pt${nuevos ? ' av' : ''}"></i><span>${off.length + oOff.length}<span class="pal"> sin señal</span></span>` : 'Sin datos';
+  $('bred').setAttribute('aria-label', `${on.length + oOn.length} en línea, ${off.length + oOff.length} sin señal. Ver la lista`);
   $('bred').title = nuevos ? `${nuevos} ${nuevos === 1 ? 'se apagó' : 'se apagaron'} en las últimas 24 h` : '';
   for (const [red, t, n] of [['smability', 'Smability', T.length], ['oficial', 'Red oficial', O.length]]) { const b = $('lista').querySelector(`[data-lista=${red}]`); b.innerHTML = `${t}<small>${n}</small>`; b.setAttribute('aria-pressed', !est.busca && est.lista === red) }
   const g = (t, a) => a.length ? `<h2>${t} (${a.length})</h2>${a.map(it).join('')}` : '', foco = document.activeElement?.closest?.('#filas .it')?.dataset.id;
@@ -408,10 +409,22 @@ $('ficha').addEventListener('pointerout', e => { if (e.pointerType === 'mouse' &
 addEventListener('keydown', e => { if (e.key === 'Escape') { abreFondos(false); cierraFicha(); abreLista(false) } });
 
 /* ---------- controles ---------- */
-function marcaCiudad(b) { for (const x of $('ciudades').children) x.classList.toggle('on', x === b) }
-$('ciudades').onclick = e => { const b = e.target.closest('button'); if (!b) return; const [lon, lat, z] = b.dataset.c.split(',').map(Number); cierraFicha(); marcaCiudad(b); mapa?.flyTo({ center: [lon, lat], zoom: innerWidth < 821 ? z - .7 : z, duration: 1200 }) };
-function capa(red, v) { est.ver[red] = v; pintaEscala(); pintaClima(); document.querySelector(`[data-red="${red}"]`).setAttribute('aria-pressed', v); if (!v && est.puntos.get(est.sel)?.red === red) cierraFicha(); pintaMarcas() }
-$('capas').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.red) return capa(b.dataset.red, !est.ver[b.dataset.red]); est.soloOn = !est.soloOn; b.setAttribute('aria-pressed', est.soloOn); filtra() };
+// En el celular las ciudades van en una lista dentro del encabezado, y los filtros de redes en el menú de capas.
+const CIUDADES = [...$('ciudades').children];
+for (const [i, b] of CIUDADES.entries()) $('ciudad').add(new Option(b.textContent, i));
+function marcaCiudad(b) { for (const x of CIUDADES) x.classList.toggle('on', x === b); $('ciudad').value = b ? CIUDADES.indexOf(b) : '' }
+marcaCiudad(CIUDADES[0]);
+function vaCiudad(b) { const [lon, lat, z] = b.dataset.c.split(',').map(Number); cierraFicha(); marcaCiudad(b); mapa?.flyTo({ center: [lon, lat], zoom: innerWidth < 821 ? z - .7 : z, duration: 1200 }) }
+$('ciudades').onclick = e => { const b = e.target.closest('button'); if (b) vaCiudad(b) };
+$('ciudad').onchange = e => { abreLista(false); vaCiudad(CIUDADES[e.target.value]) };
+function capa(red, v) { est.ver[red] = v; pintaEscala(); pintaClima(); for (const x of document.querySelectorAll(`[data-red="${red}"]`)) x.setAttribute('aria-pressed', v); marcaFiltro(); if (!v && est.puntos.get(est.sel)?.red === red) cierraFicha(); pintaMarcas() }
+// Los mismos botones, en la barra o en el menú. Con un filtro puesto, el botón de capas lleva un punto.
+function filtro(b) {
+  if (b.dataset.red) return capa(b.dataset.red, !est.ver[b.dataset.red]);
+  est.soloOn = !est.soloOn; for (const x of document.querySelectorAll('[data-linea]')) x.setAttribute('aria-pressed', est.soloOn); marcaFiltro(); filtra();
+}
+function marcaFiltro() { $('bfondo')?.classList.toggle('act', est.soloOn || !est.ver.smability || !est.ver.oficial) }
+$('capas').onclick = e => { const b = e.target.closest('button'); if (b) filtro(b) };
 
 /* ---------- datos ---------- */
 let ultima = 0, pidiendo = false;
