@@ -17,7 +17,7 @@ export default async req => {
     const pide = async (k, v) => [k, (await aire(`satation/${id}/historical/36h?variable=${v}`).catch(sinRegistro)).data];
     // Si falta un contaminante, el índice podría salir más bajo de lo real: mejor no mostrarlo. El clima sí puede faltar.
     const r = await Promise.all([...oficiales.VARIABLES.map(k => pide(k, k)), ...Object.entries(oficiales.CLIMA).map(([k, v]) => pide(k, v).catch(() => [k, null]))]);
-    return json(200, oficiales.historial(Object.fromEntries(r)), 300);
+    return json(200, oficiales.historial(Object.fromEntries(r), Date.now() / 1000), 300);
   } catch (e) { console.error(id, e.message); return json(502, { error: 'El historial no respondió.' }) }
 };
 export const config = { path: '/api/historial/:id', method: 'GET' };

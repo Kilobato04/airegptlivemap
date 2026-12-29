@@ -415,6 +415,26 @@ $('capas').onclick = e => { const b = e.target.closest('button'); if (!b) return
 
 /* ---------- datos ---------- */
 let ultima = 0, pidiendo = false;
+// Hasta el minuto 20 de cada hora la red oficial aún está llegando: se muestra su última hora completa, con una nota y la cuenta regresiva.
+const ESPERA = 20 * 60;
+async function completa() {
+  const h = [...est.puntos.values()].find(p => p.pendiente && !p.hora)?.pendiente; if (!h) return;
+  try {
+    const r = await fetch(`/api/previa?h=${h}`); if (!r.ok) return; const { estaciones } = await r.json();
+    for (const p of est.puntos.values()) if (p.pendiente && !p.hora && estaciones[p.id]) Object.assign(p, estaciones[p.id]);
+    pinta();
+  } catch { /* se reintenta con la siguiente carga */ }
+}
+let intento = 0;
+function cuentaAtras() {
+  const t = Math.floor(ahora()), s = ESPERA - t % 3600, O = [...est.puntos.values()].filter(p => p.red === 'oficial' && p.enLinea), h = O.find(p => p.hora)?.hora ?? t - t % 3600 - 3600, e = $('espera');
+  const tarde = s <= 0 && O.some(p => p.pendiente); // llegó el minuto 20: se piden los datos nuevos hasta que entren
+  e.hidden = !O.length || s <= 0 && !tarde; if (e.hidden) return;
+  e.innerHTML = tarde ? 'Actualizando la red oficial' : `Red oficial: ${hora(h - 3600)} a ${hora(h)}. <b>Nueva hora en ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b>`;
+  if (tarde && !document.hidden && Date.now() - intento > 10000) { intento = Date.now(); carga() }
+}
+setInterval(cuentaAtras, 1000);
+function pinta() { filtra(); pintaClima(); if (vientoOn) pintaViento(); repinta(); cuentaAtras() }
 async function carga() {
   if (pidiendo) return; pidiendo = true;
   try {
@@ -423,11 +443,12 @@ async function carga() {
     for (const red of ['smability', 'oficial']) if (d[red]) {
       const antes = new Map(est.puntos);
       for (const [id, p] of antes) if (p.red === red && !(d.incompleto && (p.tipo === 'clima' || p.legacy))) est.puntos.delete(id);
-      for (const p of d[red]) { const a = p.falla && antes.get(p.id); est.puntos.set(p.id, a ? { ...a, enLinea: p.enLinea, ultimo: p.ultimo, bateria: p.bateria } : p) }
+      for (const p of d[red]) { const v = antes.get(p.id), a = p.falla && v; if (p.pendiente && v?.hora === p.pendiente - 3600) { est.puntos.set(p.id, { ...v, pendiente: p.pendiente }); continue } est.puntos.set(p.id, a ? { ...a, enLinea: p.enLinea, ultimo: p.ultimo, bateria: p.bateria } : p) }
     }
     ultima = Date.now(); if (mapa) avisa(!d.smability ? 'Los equipos Smability no respondieron. Se reintenta en un minuto.' : !d.oficial ? 'La red oficial no respondió. Se reintenta en un minuto.' : '');
   } catch { avisa(est.puntos.size ? 'No se pudo actualizar. Se reintenta en un minuto.' : 'No se pudieron cargar los datos. Se reintenta en un minuto.') }
   pidiendo = false; pista(null); filtra(); pintaClima(); if (vientoOn) pintaViento();
+  cuentaAtras(); completa();
   if (est.comp && !est.puntos.get(est.comp)?.enLinea) est.comp = null;
   repinta(); for (const id of [est.sel, est.comp]) { const p = est.puntos.get(id); if (p?.enLinea) pideHistorial(p) }
 }

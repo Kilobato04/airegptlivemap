@@ -7,7 +7,7 @@ button{-webkit-tap-highlight-color:transparent;font:500 14px/1 var(--font);color
 button:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #mapa{position:fixed;inset:0;background:#0b1526}
-header,#ciudades,#capas,footer>div,#lista,#ficha,#aviso{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+header,#ciudades,#capas,footer>div,#lista,#ficha,#aviso,#espera{background:var(--panel);border:1px solid var(--line);border-radius:14px}
 header{position:fixed;z-index:4;top:calc(var(--m) + env(safe-area-inset-top));left:var(--m);display:flex;align-items:center;gap:14px;height:48px;padding:0 6px 0 14px}
 .marca{display:flex}.marca svg{height:24px;width:auto;stroke:none}
 #bred{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;border-radius:10px;white-space:nowrap}#bred:hover,#bred[aria-expanded=true]{background:var(--acc-soft)}
@@ -22,6 +22,7 @@ header{position:fixed;z-index:4;top:calc(var(--m) + env(safe-area-inset-top));le
 #capas button{display:flex;align-items:center;gap:8px}#capas i{width:12px;height:12px;border:2px solid currentColor;border-radius:3px}#capas .ci{border-radius:50%}
 #capas [aria-pressed=true]{color:var(--ink)}#capas [aria-pressed=true] i{background:var(--acc);border-color:var(--acc)}#capas [data-red][aria-pressed=false]{color:var(--mute);text-decoration:line-through}#capas [data-linea][aria-pressed=true]{background:var(--acc-soft);box-shadow:inset 0 0 0 1px rgba(34,211,238,.5)}
 #aviso{position:fixed;z-index:3;top:var(--sup);left:50%;transform:translateX(-50%);margin:0;padding:8px 14px;font-size:13px;color:var(--ink2);max-width:calc(100vw - 24px);text-align:center}
+#espera{position:fixed;z-index:3;top:var(--sup);left:50%;transform:translateX(-50%);margin:0;padding:7px 14px;font-size:12.5px;color:var(--ink2);white-space:nowrap}#espera b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}#aviso:not([hidden]){z-index:4}
 /* marcadores */
 .mk{display:grid;place-items:center;padding:0;font:700 10.5px/1 var(--font);color:#0b1220;background:var(--c);border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .mk::after{content:'';position:absolute;inset:-9px}/* zona de toque */
@@ -90,12 +91,12 @@ footer{flex-direction:column}#leyclima{width:340px;padding:10px 14px;text-align:
  header{right:var(--m);justify-content:space-between}
  #ciudades{top:var(--sup);left:var(--m);transform:none}#ciudades button{padding:0 10px}
  #capas{top:calc(var(--sup) + 52px);left:var(--m);right:auto}#capas button{height:32px;font-size:13px;padding:0 10px}
- #aviso{top:calc(var(--sup) + 100px)}.mapboxgl-ctrl-bottom-right .mapboxgl-ctrl-group{margin-bottom:0}.mapboxgl-ctrl-bottom-right{bottom:calc(136px + env(safe-area-inset-bottom))}
+ #aviso,#espera{top:calc(var(--sup) + 100px)}#espera{left:var(--m);transform:none}.mapboxgl-ctrl-bottom-right .mapboxgl-ctrl-group{margin-bottom:0}.mapboxgl-ctrl-bottom-right{bottom:calc(136px + env(safe-area-inset-bottom))}
  #lista{right:var(--m);width:auto;max-height:calc(100dvh - 90px)}
  #ficha{top:auto;left:0;right:0;bottom:0;width:auto;max-height:62dvh;border-radius:18px 18px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
  footer{right:var(--m)}#leyviento{width:auto;padding:8px 10px}#leyviento ul{gap:2px 9px}.viento .mapboxgl-ctrl-bottom-right{bottom:calc(222px + env(safe-area-inset-bottom))}#leyenda,#leyclima{flex:1;width:auto;padding:9px 11px}
 }
-@media(max-width:350px){.vis{gap:4px}.vis button{padding:0 7px}header{padding-left:10px;gap:6px}#bred{padding:0 6px;gap:5px;font-size:13px}#cuenta{gap:5px}#cuenta .pt:not(.on){margin-left:2px}#capas button{padding:0 7px;gap:6px;font-size:12.5px}}
+@media(max-width:350px){#espera{padding:7px 10px;font-size:11.5px}.vis{gap:4px}.vis button{padding:0 7px}header{padding-left:10px;gap:6px}#bred{padding:0 6px;gap:5px;font-size:13px}#cuenta{gap:5px}#cuenta .pt:not(.on){margin-left:2px}#capas button{padding:0 7px;gap:6px;font-size:12.5px}}
 
 /* pantallas bajas: el menú de capas en dos columnas para que quepa */
 @media(max-height:700px){#fondos:not([hidden]){display:grid;grid-template-columns:106px 130px;column-gap:4px}#fondos{bottom:-14px}.viento #fondos{bottom:-98px}#fondos .es{grid-column:2;grid-row:1/3}#fondos button{height:36px;padding:0 10px 0 8px;font-size:13px;gap:7px}}
