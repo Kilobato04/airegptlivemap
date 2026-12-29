@@ -6,10 +6,16 @@ import { armar } from './series.mjs';
 const CAMPOS = { temperatura: 'temperature', humedad: 'humidity', viento: 'wind_speed', lluvia: 'precip_intensity', presion: 'pressure', radiacion: 'solar_radiation' };
 const num = v => v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 
+// `compass` es hacia dónde apunta el equipo, en grados desde el norte magnético: orientado al norte marca cerca de 0. El aviso
+// «Sin orientar» sale o se quita solo con ese dato; si no llega, sale. Los 10° cubren alinear con el norte magnético o con el verdadero.
+export const TOLERANCIA = 10;
+export const orientada = (brujula, declinacion = 0) => brujula != null && Math.abs(((brujula + declinacion + 180) % 360 + 360) % 360 - 180) <= TOLERANCIA;
+
 export function chaak(id, q, ahora) {
   const g = String(q?.fixed_gps || '').split(',').map(Number), hay = g.length === 2 && g.every(Number.isFinite) && (g[0] || g[1]), z = hay && zonaDe(...g);
   const o = { id, nombre: id, red: 'smability', tipo: 'clima', lugar: z ? z.nombre : '', lat: hay ? g[0] : null, lon: hay ? g[1] : null, bateria: num(q?.battery), ultimo: Number(q?.timestamp) || 0 };
   o.enLinea = ahora - o.ultimo < PERDIDO;
+  if (o.enLinea) { o.brujula = num(q.compass); o.sinOrientar = !orientada(o.brujula, z?.declinacion) }
   if (o.enLinea) o.clima = Object.fromEntries(Object.entries(CAMPOS).map(([k, c]) => [k, num(q[c])]).filter(([, v]) => v != null));
   return o;
 }
@@ -36,6 +42,12 @@ export function rosa(filas, ahora, declinacion) {
     }
   }
   return o;
+}
+
+// Viento de los últimos 30 minutos para la flecha del mapa: el mismo que va al centro de la rosa. Sin rumbo si hubo calma o cambió mucho.
+export function conViento(o, filas, ahora) {
+  const r = o.lat != null && rosa(filas, ahora, zonaDe(o.lat, o.lon)?.declinacion)?.reciente;
+  return r ? { ...o, vientoReciente: r } : o;
 }
 
 // El servicio da lecturas de un minuto, de 1,000 en 1,000: `pide(antes)` trae una página y aquí se promedian por hora.

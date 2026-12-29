@@ -81,6 +81,8 @@ class Capa {
     T.forEach((ts, c) => ts.forEach((p, t) => { ctx.strokeStyle = RANGOS[c][1]; ctx.globalAlpha = (t + 1) / TRAMOS; ctx.lineWidth = 1 + .25 * t; ctx.stroke(p) })); // la cola se desvanece
   }
 }
+// `d` puede faltar (calma o rumbo muy cambiante): entonces va un aro en vez de la flecha.
+// `sinOrientar`: la flecha va en blanco, con el aviso.
 // Una flecha por estación, sin estimar nada entre ellas: la misma flecha de map.airegpt.ai, con su velocidad. La punta señala hacia
 // dónde va el viento. Sale del borde del marcador, para no taparlo.
 class Flechas {
@@ -88,9 +90,10 @@ class Flechas {
   mostrar(puntos) {
     this.quitar();
     this.marcas = puntos.map(p => {
-      const a = (p.d + 180) % 360, r = a * Math.PI / 180, e = document.createElement('div'), n = 48; e.className = 'flecha'; e.setAttribute('aria-hidden', 'true');
-      e.innerHTML = `<svg width="28" height="28" viewBox="0 0 24 24" style="transform:translate(-50%,-50%) rotate(${Math.round(a)}deg) translateY(-27px)"><path d="M12 2l7 19-7-4-7 4z" fill="${RANGOS[nivel(p.v)][1]}"/></svg><b style="transform:translate(-50%,-50%) translate(${(Math.sin(r) * n).toFixed(1)}px,${(-Math.cos(r) * n).toFixed(1)}px)">${p.v.toFixed(1)}</b>`;
-      return new mapboxgl.Marker({ element: e }).setLngLat([p.lon, p.lat]).addTo(this.mapa);
+      const a = p.d == null ? 90 : (p.d + 180) % 360, r = a * Math.PI / 180, e = document.createElement('div'), n = p.d == null ? 38 : 48; e.className = 'flecha'; e.setAttribute('aria-hidden', 'true');
+      const fig = p.d == null ? '<circle cx="12" cy="12" r="4" fill="none" class="aro"/>' : `<path d="M12 2l7 19-7-4-7 4z" ${p.sinOrientar ? 'class="pro"' : `fill="${RANGOS[nivel(p.v)][1]}"`}/>`;
+      e.innerHTML = `<svg width="28" height="28" viewBox="0 0 24 24" style="transform:translate(-50%,-50%) rotate(${Math.round(a)}deg) translateY(${p.d == null ? -21 : -27}px)">${fig}</svg><b style="transform:translate(-50%,-50%) translate(${(Math.sin(r) * n).toFixed(1)}px,${(-Math.cos(r) * n).toFixed(1)}px)">${p.v.toFixed(1)}${p.sinOrientar && p.d != null ? '<small>Sin orientar</small>' : ''}</b>`;
+      return Object.assign(new mapboxgl.Marker({ element: e }).setLngLat([p.lon, p.lat]).addTo(this.mapa), { estacion: p.id });
     });
   }
   quitar() { for (const m of this.marcas) m.remove(); this.marcas = [] }
