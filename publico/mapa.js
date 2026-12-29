@@ -414,7 +414,17 @@ function capa(red, v) { est.ver[red] = v; pintaEscala(); pintaClima(); document.
 $('capas').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.red) return capa(b.dataset.red, !est.ver[b.dataset.red]); est.soloOn = !est.soloOn; b.setAttribute('aria-pressed', est.soloOn); filtra() };
 
 /* ---------- datos ---------- */
-let ultima = 0, pidiendo = false;
+let ultima = 0, pidiendo = false, previa = null;
+// Los primeros minutos de cada hora la red oficial llega a medias: mientras, se muestra su última hora completa, con su hora a la vista.
+async function completa() {
+  const O = [...est.puntos.values()].filter(p => p.pendiente); if (!O.length) return false;
+  const h = Math.max(...O.map(p => p.pendiente));
+  if (previa?.para !== h) try { const r = await fetch(`/api/previa?h=${h}`); if (r.ok) previa = { ...await r.json(), para: h } } catch { }
+  if (previa?.para !== h) return false;
+  // Pudo haber otra carga mientras tanto: se completan los puntos de ahora.
+  for (const p of est.puntos.values()) if (p.pendiente && previa.estaciones[p.id]) Object.assign(p, previa.estaciones[p.id]);
+  return true;
+}
 async function carga() {
   if (pidiendo) return; pidiendo = true;
   try {
@@ -428,6 +438,7 @@ async function carga() {
     ultima = Date.now(); if (mapa) avisa(!d.smability ? 'Los equipos Smability no respondieron. Se reintenta en un minuto.' : !d.oficial ? 'La red oficial no respondió. Se reintenta en un minuto.' : '');
   } catch { avisa(est.puntos.size ? 'No se pudo actualizar. Se reintenta en un minuto.' : 'No se pudieron cargar los datos. Se reintenta en un minuto.') }
   pidiendo = false; pista(null); filtra(); pintaClima(); if (vientoOn) pintaViento();
+  completa().then(v => { if (v) { filtra(); pintaClima(); if (vientoOn) pintaViento(); repinta() } });
   if (est.comp && !est.puntos.get(est.comp)?.enLinea) est.comp = null;
   repinta(); for (const id of [est.sel, est.comp]) { const p = est.puntos.get(id); if (p?.enLinea) pideHistorial(p) }
 }

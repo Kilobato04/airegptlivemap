@@ -15,7 +15,7 @@ test('sobre 200 no hay número y gana a los demás', () => {
   const r = indice({ pm25: 140, o3: 170 }); assert.equal(r.n, null); assert.equal(r.nivel, 5); assert.equal(r.max, 'pm25');
 });
 test('estación oficial: CO de ppm a ppb, hora en UTC-6 y sin índice si no es actual', () => {
-  const s = { station_id: 'AAA', station_name: 'A', latitude: '19.4', longitude: '-99.1', reading_time_UTC6: '2026-12-28 13:00', reading_status: 'current', pollutants: { co: { avg_8h: { value: 0.53 } } } };
+  const s = { station_id: 'AAA', station_name: 'A', latitude: '19.4', longitude: '-99.1', reading_time_UTC6: '2026-12-28 13:00', reading_status: 'current', pollutants: { co: { avg_1h: { value: 0.6 }, avg_8h: { value: 0.53 } } } };
   const r = estacion(s);
   assert.equal(r.valores[0].v, 530); assert.equal(r.hora, Date.UTC(2026, 11, 28, 19) / 1000); assert.equal(r.enLinea, true);
   assert.equal(estacion({ ...s, reading_status: 'stale' }).enLinea, false);
@@ -102,6 +102,17 @@ test('viento de CHAAK en el mapa: con rumbo si es claro, sin rumbo en calma', as
   const { chaak } = await import('../netlify/lib/chaak.mjs'); // El aviso «Sin orientar» sigue a la brújula del equipo, y sin ese dato sale.
   const s = compass => chaak('WS_900', { timestamp: t, fixed_gps: '19.41,-99.17', compass }, t).sinOrientar;
   assert.deepEqual([306, undefined, 0, 356, 5, 90, 180].map(s), [true, true, false, false, false, true, true]);
+});
+
+test('hora a medias de la red oficial: no da índice y se usa la última hora completa', async () => {
+  const { previa } = await import('../netlify/lib/oficiales.mjs'), t = Date.parse('2026-12-28T18:05:00-06:00') / 1000, h17 = t - 65 * 60, x = (h, value) => ({ timestamp: `2026-12-28 ${h}:00`, value });
+  const e = estacion({ station_id: 'GAM', station_name: 'GAM', latitude: '19.48', longitude: '-99.09', reading_status: 'current', reading_time_UTC6: '2026-12-28 18:00', pollutants: { pm10: { avg_1h: { value: null }, avg_12h: { value: 18.6 } } } });
+  assert.deepEqual([e.enLinea, e.pendiente, e.n], [true, h17 + 3600, undefined]);
+  const L = [['GAM', 'o3', [x('17', 94)]], ['GAM', 'pm10', [x('17', 53.5), x('18', 18.6)]], ['GAM', 'wind_speed', [x('17', 2), x('18', null)]], ['GAM', 'wind_direction', [x('17', 90)]]], g = previa(L, t).estaciones.GAM;
+  assert.deepEqual([g.hora, g.max, g.viento.d], [h17, 'o3', 90]); assert.ok(g.n > 100);
+  assert.equal(previa([...L, ['GAM', 'no2', null]], t).estaciones.GAM.n, undefined); // falló un contaminante: sin índice
+  assert.equal(previa([['GAM', 'o3', [x('10', 20)]]], t), null);
+  assert.equal(historial({ o3: [x('16', 91), x('17', 94)], pm10: [x('17', 53.5), x('18', 18.6)] }).fin, h17);
 });
 
 test('viento: el campo da lo medido en la estación, va hacia el lado contrario de donde viene y no inventa lejos', async () => {
